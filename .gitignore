@@ -1,0 +1,22 @@
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+.env
+.env.*
+!.env.example
+
+.DS_Store
+*.log
+npm-debug.log*
+
+# Python worker
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Prisma
+apps/api/prisma/*.db

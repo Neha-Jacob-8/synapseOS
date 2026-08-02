@@ -1,0 +1,12 @@
+/**
+ * Queue names are a cross-process contract: the API enqueues, workers consume.
+ * A typo here fails silently (job sits in a queue nobody reads), so they are
+ * centralised rather than written as string literals at call sites.
+ */
+export const QUEUE_NAMES = {
+  TRANSCRIPTION: 'transcription',
+  DOCUMENT_INGESTION: 'document-ingestion',
+  SEARCH_INDEXING: 'search-indexing',
+} as const;
+
+export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];

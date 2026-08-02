@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '20.19.5'
+
+jobs:
+  verify:
+    name: Lint, typecheck, test, build
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: synapseos
+          POSTGRES_PASSWORD: synapseos_dev_password
+          POSTGRES_DB: synapseos_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U synapseos"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://synapseos:synapseos_dev_password@localhost:5432/synapseos_test?schema=public
+      REDIS_URL: redis://localhost:6379
+      STORAGE_ENDPOINT: http://localhost:9000
+      STORAGE_ACCESS_KEY_ID: synapseos
+      STORAGE_SECRET_ACCESS_KEY: synapseos_dev_password
+      CORS_ALLOWED_ORIGINS: http://localhost:5173
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm db:generate
+
+      - name: Apply migrations
+        run: pnpm --filter @synapseos/api db:deploy
+
+      # Enforces BOTH Clean Architecture layering and modular-monolith module
+      # boundaries. A deliberate cross-module deep import must fail here —
+      # that is a Phase 0 exit criterion (IMPLEMENTATION_PLAN.md §2.1/§2.2).
+      - name: Lint (includes architecture boundary rules)
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      # The frontend is generated from openapi.json (§2.5). A stale spec means
+      # the client is built against an API that no longer exists.
+      - name: Verify openapi.json is current
+        run: pnpm openapi:check

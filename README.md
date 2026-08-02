@@ -1,0 +1,162 @@
+# SynapseOS
+
+AI-powered enterprise workspace platform — a digital personal assistant for
+employees. Consolidates tasks, meetings, and documents into one workspace, with
+an AI layer that answers questions grounded in the employee's own data.
+
+Single-tenant internal tool. Built as a **modular monolith** following Clean
+Architecture and SOLID.
+
+> **Design docs:** [`IMPLEMENTATION_PLAN.md`](./IMPLEMENTATION_PLAN.md) is the
+> source of truth for architecture, phasing, and the reasoning behind each
+> decision. Read it before making structural changes.
+
+---
+
+## Status
+
+**Phase 0 — Foundation.** Infrastructure and the application skeleton. No
+feature modules yet; see the phase plan for what lands when.
+
+| Phase | Scope | State |
+|---|---|---|
+| 0 | Foundation: monorepo, infra, kernel, CI | 🔨 in progress |
+| 1 | Identity & access, `WorkspaceScope` | ⬜ |
+| 2 | API contract & frontend integration | ⬜ |
+| 3 | Tasks (reference module) | ⬜ |
+| 4 | Async infrastructure & documents | ⬜ |
+| 5 | Hybrid search | ⬜ |
+| 6 | Meetings | ⬜ |
+| 7 | Domain sub-agents | ⬜ |
+| 8 | Chatbot orchestrator | ⬜ |
+| 9 | Dashboard & recommendations | ⬜ |
+| 10 | Hardening & release | ⬜ |
+
+---
+
+## Repository layout
+
+```
+apps/
+  api/                    NestJS modular monolith
+  transcription-worker/   Python + faster-whisper (Phase 6)
+packages/
+  contracts/              Job schemas shared API <-> worker
+  config/                 Shared tsconfig / eslint base
+docs/                     Architecture notes, ADRs, runbooks
+openapi.json              Frontend contract — committed build artifact
+```
+
+**There is no `apps/web`.** The frontend is built in Google AI Studio from
+`openapi.json`. See `IMPLEMENTATION_PLAN.md` §2.5 for what that implies —
+principally that the OpenAPI spec, not a shared TypeScript package, is the
+contract, and that auth is cross-origin by construction.
+
+---
+
+## Getting started
+
+**Prerequisites:** Node 20.11+, pnpm 9 (`corepack enable`), Docker.
+
+```bash
+# 1. Install dependencies
+pnpm install
+
+# 2. Start infrastructure (Postgres + pgvector, Redis, MinIO)
+pnpm infra:up
+
+# 3. Configure the API
+cp apps/api/.env.example apps/api/.env
+
+# 4. Apply migrations
+pnpm db:migrate
+
+# 5. Run
+pnpm dev
+```
+
+| Endpoint | Purpose |
+|---|---|
+| `http://localhost:3000/health` | Liveness — process is up, checks no dependencies |
+| `http://localhost:3000/health/ready` | Readiness — verifies Postgres; 503 when unavailable |
+| `http://localhost:3000/api/docs` | Swagger UI (non-production only) |
+
+> **Postgres is on host port `5433`**, not the default 5432, because a native
+> Postgres commonly occupies 5432 on dev machines. The container-internal port is
+> unchanged.
+
+**Service credentials (local only):** `synapseos` / `synapseos_dev_password`.
+MinIO console at `http://localhost:9001`.
+
+---
+
+## Commands
+
+| Command | Description |
+|---|---|
+| `pnpm dev` | API in watch mode |
+| `pnpm build` | Build all workspaces |
+| `pnpm test` | Run tests |
+| `pnpm lint` | ESLint — **includes architecture boundary enforcement** |
+| `pnpm typecheck` | Type check, no emit |
+| `pnpm db:migrate` | Create and apply a migration |
+| `pnpm openapi:generate` | Regenerate `openapi.json` |
+| `pnpm openapi:check` | Fail if the committed spec is stale (CI gate) |
+| `pnpm infra:up` / `infra:down` | Start / stop containers |
+| `pnpm infra:reset` | Destroy volumes and recreate |
+
+---
+
+## Architecture rules that are enforced, not just documented
+
+`pnpm lint` fails the build on violations of either constraint below. Both run
+in CI. This is deliberate — architecture that lives only in a document erodes.
+
+**1. Clean Architecture layering.** Dependencies point inward:
+
+```
+interface ──┐
+            ├──> application ──> domain ──> (shared kernel only)
+infrastructure ──┘
+```
+
+`domain/` may import nothing but `shared/`. This is what keeps Prisma types and
+HTTP concerns out of entities.
+
+**2. Module boundaries.** A module may not reach into another module's
+internals. Cross-module access goes through the target module's root barrel —
+its published contract — or through domain events.
+
+```
+modules/tasks/
+├── domain/           entities, value objects, invariants — zero dependencies
+├── application/      use cases, port interfaces
+├── infrastructure/   repository impls, adapters
+├── interface/        controllers, DTOs
+└── tasks.module.ts   DI wiring + the module's public surface
+```
+
+Adding a feature module? Copy the structure and register it in `app.module.ts`.
+Phase 3 formalises this as a documented reference module.
+
+---
+
+## Security model in one paragraph
+
+Every read of workspace data is scoped to exactly one employee. Authorization is
+not "who can see this record" but "whose workspace am I in" — expressed as a
+`WorkspaceScope` value object that can only be produced by the authorization
+layer, and that every retrieval repository requires. The AI layer inherits this
+unchanged: a supervisor chatbot delegates to four domain sub-agents, and no
+agent's tools accept a user identifier, so a prompt-injected document cannot
+express "fetch someone else's data." See `IMPLEMENTATION_PLAN.md` §3.1.
+
+---
+
+## Contributing
+
+1. Read the relevant section of `IMPLEMENTATION_PLAN.md` first.
+2. Record non-obvious decisions as an ADR in `docs/architecture/adr/`.
+3. Run `pnpm lint && pnpm typecheck && pnpm test` before pushing.
+4. If you changed an API surface, run `pnpm openapi:generate` and commit the
+   spec — CI fails on a stale one, because the frontend is generated from it.

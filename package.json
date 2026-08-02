@@ -1,0 +1,27 @@
+{
+  "name": "synapseos",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=20.11.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @synapseos/api dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test",
+    "openapi:generate": "pnpm --filter @synapseos/api openapi:generate",
+    "openapi:check": "pnpm --filter @synapseos/api openapi:check",
+    "db:migrate": "pnpm --filter @synapseos/api db:migrate",
+    "db:generate": "pnpm --filter @synapseos/api db:generate",
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down",
+    "infra:reset": "docker compose down -v && docker compose up -d"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "typescript": "^5.7.2"
+  }
+}

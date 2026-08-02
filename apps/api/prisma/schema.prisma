@@ -1,0 +1,57 @@
+// SynapseOS — database schema
+//
+// Phase 0 establishes the datasource, the extensions the search module needs
+// (§3.3), and the outbox table (§3.2). Domain tables arrive with their modules:
+// identity in Phase 1, tasks in Phase 3, documents in Phase 4, and so on.
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector, pg_trgm, pgcrypto]
+}
+
+/// Transactional outbox (IMPLEMENTATION_PLAN.md §3.2).
+///
+/// Writing a domain row and enqueuing its follow-up job are two different
+/// systems; doing them as two separate calls means a rolled-back transaction can
+/// still leave a job in the queue, and the worker then processes a row that does
+/// not exist. Instead the job intent is written HERE, in the same transaction as
+/// the domain write, and a relay publishes it to BullMQ afterwards.
+///
+/// Delivery is at-least-once, so every handler must be idempotent — keyed on
+/// (aggregateId, stage) for the meeting pipeline.
+model OutboxEvent {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  /// Dotted domain event name, e.g. `meetings.transcribed`.
+  eventName String @map("event_name") @db.VarChar(128)
+
+  /// Aggregate this event concerns — used for idempotency and debugging.
+  aggregateType String @map("aggregate_type") @db.VarChar(64)
+  aggregateId   String @map("aggregate_id") @db.Uuid
+
+  /// Serialized event body. Shape is owned by the emitting module.
+  payload Json
+
+  /// Correlates back to the originating HTTP request (see LoggingModule).
+  correlationId String? @map("correlation_id") @db.VarChar(64)
+
+  /// Null until the relay successfully publishes.
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(3)
+
+  /// Incremented on publish failure; drives backoff and the dead-letter cutoff.
+  attempts  Int     @default(0)
+  lastError String? @map("last_error") @db.Text
+
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  /// Partial-style index: the relay only ever scans unpublished rows.
+  @@index([publishedAt, occurredAt])
+  @@index([aggregateType, aggregateId])
+  @@map("outbox_events")
+}

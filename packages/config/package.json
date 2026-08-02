@@ -1,0 +1,15 @@
+{
+  "name": "@synapseos/config",
+  "version": "0.1.0",
+  "private": true,
+  "files": [
+    "tsconfig.base.json",
+    "eslint.base.mjs"
+  ],
+  "scripts": {
+    "build": "echo 'no build step'",
+    "typecheck": "echo 'no typecheck step'",
+    "lint": "echo 'no lint step'",
+    "test": "echo 'no tests'"
+  }
+}
