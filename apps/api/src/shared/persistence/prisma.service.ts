@@ -5,7 +5,7 @@ import { PrismaClient } from '@prisma/client';
  * Prisma client lifecycle.
  *
  * Note this lives in `shared/persistence`, not in any module. Repositories in
- * `modules/*​/infrastructure` depend on it; nothing in a `domain/` or
+ * a module's `infrastructure/` layer depend on it; nothing in a `domain/` or
  * `application/` layer ever imports it — that is enforced by the layer rules in
  * eslint.config.mjs, and it is what keeps Prisma types out of the domain (§2.2).
  */

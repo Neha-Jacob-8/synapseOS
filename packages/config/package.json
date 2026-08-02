@@ -11,5 +11,9 @@
     "typecheck": "echo 'no typecheck step'",
     "lint": "echo 'no lint step'",
     "test": "echo 'no tests'"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "typescript-eslint": "^8.18.1"
   }
 }

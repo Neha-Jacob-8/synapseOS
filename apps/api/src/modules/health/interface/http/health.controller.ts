@@ -1,7 +1,13 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Inject, VERSION_NEUTRAL } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { HealthCheck, HealthCheckService, type HealthCheckResult } from '@nestjs/terminus';
-import { DatabaseHealthIndicator } from '../../infrastructure/database.health-indicator';
+import {
+  HealthCheck,
+  HealthCheckError,
+  HealthCheckService,
+  type HealthCheckResult,
+  type HealthIndicatorResult,
+} from '@nestjs/terminus';
+import { HealthProbe } from '../../application/ports/health-probe.port';
 
 /**
  * Liveness and readiness are deliberately different endpoints.
@@ -14,13 +20,25 @@ import { DatabaseHealthIndicator } from '../../infrastructure/database.health-in
  *                   which is the correct response to a database blip.
  *
  * Conflating them causes restart loops during a transient dependency outage.
+ *
+ * This controller depends on the `HealthProbe` PORT, not on the Prisma-backed
+ * implementation. Terminus stays here because it is an HTTP concern; the
+ * adaptation from our `ProbeResult` to Terminus's shape happens at this
+ * boundary and nowhere else.
  */
 @ApiTags('health')
-@Controller('health')
+/**
+ * VERSION_NEUTRAL: probes live at `/health`, never `/v1/health`.
+ * Kubernetes/load-balancer probe URLs must not move when the API version bumps —
+ * that would silently break liveness checks on every version rollout.
+ */
+@Controller({ path: 'health', version: VERSION_NEUTRAL })
 export class HealthController {
   constructor(
     private readonly health: HealthCheckService,
-    private readonly database: DatabaseHealthIndicator,
+    // Explicit token required: `design:paramtypes` records `HealthProbe[]` as
+    // plain `Array`, which Nest cannot resolve to a provider on its own.
+    @Inject(HealthProbe) private readonly probes: HealthProbe[],
   ) {}
 
   @Get()
@@ -42,6 +60,19 @@ export class HealthController {
   @ApiResponse({ status: 200, description: 'All dependencies reachable.' })
   @ApiResponse({ status: 503, description: 'At least one dependency is unavailable.' })
   readiness(): Promise<HealthCheckResult> {
-    return this.health.check([() => this.database.check('database')]);
+    return this.health.check(
+      this.probes.map((probe) => async (): Promise<HealthIndicatorResult> => {
+        const result = await probe.probe();
+        const payload: HealthIndicatorResult = {
+          [probe.name]: { status: result.healthy ? 'up' : 'down', ...result.details },
+        };
+
+        // Terminus signals 503 by throwing, not by returning a down status.
+        if (!result.healthy) {
+          throw new HealthCheckError(`${probe.name} check failed`, payload);
+        }
+        return payload;
+      }),
+    );
   }
 }

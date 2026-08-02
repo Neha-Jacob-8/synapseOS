@@ -36,56 +36,40 @@ export default tseslint.config(
     files: ['src/**/*.ts'],
     plugins: { boundaries },
     settings: {
-      'boundaries/include': ['src/**/*.ts'],
+      /**
+       * Required. Without a TypeScript-aware resolver the plugin cannot resolve
+       * extensionless `./foo` imports to `foo.ts`, so every dependency is
+       * classified "unknown" and the rules below silently never fire — the
+       * config looks correct and enforces nothing.
+       */
+      'import/resolver': {
+        typescript: { project: './tsconfig.json' },
+      },
+
+      // Folder-mode patterns (the plugin default). Order matters: the layer
+      // patterns must precede `src/modules/*`, or everything matches as a root.
       'boundaries/elements': [
-        // Order matters: first match wins. Most specific first.
-        {
-          type: 'module-domain',
-          pattern: 'src/modules/*/domain/**/*.ts',
-          mode: 'full',
-          capture: ['moduleName'],
-        },
-        {
-          type: 'module-application',
-          pattern: 'src/modules/*/application/**/*.ts',
-          mode: 'full',
-          capture: ['moduleName'],
-        },
-        {
-          type: 'module-infrastructure',
-          pattern: 'src/modules/*/infrastructure/**/*.ts',
-          mode: 'full',
-          capture: ['moduleName'],
-        },
-        {
-          type: 'module-interface',
-          pattern: 'src/modules/*/interface/**/*.ts',
-          mode: 'full',
-          capture: ['moduleName'],
-        },
-        {
-          // The module root: DI wiring + the module's public surface.
-          // This is the ONLY element other modules may import.
-          type: 'module-root',
-          pattern: 'src/modules/*/*.ts',
-          mode: 'full',
-          capture: ['moduleName'],
-        },
-        {
-          type: 'shared',
-          pattern: 'src/shared/**/*.ts',
-          mode: 'full',
-        },
-        {
-          type: 'composition-root',
-          pattern: 'src/*.ts',
-          mode: 'full',
-        },
-        {
-          type: 'openapi',
-          pattern: 'src/openapi/**/*.ts',
-          mode: 'full',
-        },
+        { type: 'module-domain', pattern: 'src/modules/*/domain', capture: ['moduleName'] },
+        { type: 'module-application', pattern: 'src/modules/*/application', capture: ['moduleName'] },
+        { type: 'module-infrastructure', pattern: 'src/modules/*/infrastructure', capture: ['moduleName'] },
+        { type: 'module-interface', pattern: 'src/modules/*/interface', capture: ['moduleName'] },
+        // The module root: DI wiring + the module's public surface.
+        // This is the ONLY element other modules may import.
+        { type: 'module-root', pattern: 'src/modules/*', capture: ['moduleName'] },
+        { type: 'openapi', pattern: 'src/openapi' },
+        /**
+         * `shared` is split in two, and the distinction is load-bearing.
+         *
+         * `shared/kernel` is pure — Result, branded IDs, Clock, domain errors —
+         * and is safe for the domain layer to import. Everything else under
+         * `shared/` is infrastructure (Prisma, pino, config, HTTP filters). If
+         * both were one element type, `domain/` would be allowed to import
+         * PrismaService, which is precisely the coupling this whole config
+         * exists to prevent.
+         */
+        { type: 'shared-kernel', pattern: 'src/shared/kernel' },
+        { type: 'shared-infrastructure', pattern: 'src/shared/*' },
+        { type: 'composition-root', pattern: 'src' },
       ],
     },
     rules: {
@@ -100,7 +84,7 @@ export default tseslint.config(
             // ---- domain: the innermost layer. Shared kernel only. ----
             {
               from: ['module-domain'],
-              allow: ['shared', ['module-domain', { moduleName: SAME_MODULE }]],
+              allow: ['shared-kernel', ['module-domain', { moduleName: SAME_MODULE }]],
               message:
                 'domain/ must not depend on any outer layer or another module. ' +
                 'Entities stay free of persistence, HTTP, and cross-module coupling.',
@@ -110,7 +94,7 @@ export default tseslint.config(
             {
               from: ['module-application'],
               allow: [
-                'shared',
+                'shared-kernel',
                 ['module-domain', { moduleName: SAME_MODULE }],
                 ['module-application', { moduleName: SAME_MODULE }],
                 // Cross-module access ONLY via the other module's root barrel.
@@ -125,7 +109,8 @@ export default tseslint.config(
             {
               from: ['module-infrastructure'],
               allow: [
-                'shared',
+                'shared-kernel',
+                'shared-infrastructure',
                 ['module-domain', { moduleName: SAME_MODULE }],
                 ['module-application', { moduleName: SAME_MODULE }],
                 ['module-infrastructure', { moduleName: SAME_MODULE }],
@@ -139,7 +124,8 @@ export default tseslint.config(
             {
               from: ['module-interface'],
               allow: [
-                'shared',
+                'shared-kernel',
+                'shared-infrastructure',
                 ['module-domain', { moduleName: SAME_MODULE }],
                 ['module-application', { moduleName: SAME_MODULE }],
                 ['module-interface', { moduleName: SAME_MODULE }],
@@ -153,7 +139,8 @@ export default tseslint.config(
             {
               from: ['module-root'],
               allow: [
-                'shared',
+                'shared-kernel',
+                'shared-infrastructure',
                 ['module-domain', { moduleName: SAME_MODULE }],
                 ['module-application', { moduleName: SAME_MODULE }],
                 ['module-infrastructure', { moduleName: SAME_MODULE }],
@@ -164,16 +151,28 @@ export default tseslint.config(
 
             // ---- shared kernel: self-contained. ----
             {
-              from: ['shared'],
-              allow: ['shared'],
+              from: ['shared-kernel'],
+              allow: ['shared-kernel'],
               message:
-                'shared/ is the kernel — it must not depend on any feature module.',
+                'shared/kernel is pure — it must not depend on infrastructure or any feature module.',
+            },
+            {
+              from: ['shared-infrastructure'],
+              allow: ['shared-kernel', 'shared-infrastructure'],
+              message:
+                'shared infrastructure may use the kernel, but must not depend on a feature module.',
             },
 
             // ---- composition root / openapi: wire everything. ----
             {
               from: ['composition-root', 'openapi'],
-              allow: ['shared', 'module-root', 'composition-root', 'openapi'],
+              allow: [
+                'shared-kernel',
+                'shared-infrastructure',
+                'module-root',
+                'composition-root',
+                'openapi',
+              ],
             },
           ],
         },
@@ -194,10 +193,21 @@ export default tseslint.config(
       ],
 
       '@typescript-eslint/no-explicit-any': 'error',
-      '@typescript-eslint/consistent-type-imports': [
-        'error',
-        { prefer: 'type-imports', fixStyle: 'inline-type-imports' },
-      ],
+
+      /**
+       * `consistent-type-imports` is deliberately OFF here.
+       *
+       * NestJS resolves constructor dependencies from `design:paramtypes`
+       * metadata, which TypeScript only emits for VALUE imports. The rule's
+       * autofix rewrites an injected dependency to `import type`, the metadata
+       * silently disappears, and the app dies at boot with "Nest can't resolve
+       * dependencies of X". It is a cosmetic rule whose autofixer breaks DI, so
+       * it does not belong in a package built on decorators.
+       *
+       * (It stays enabled in `packages/contracts`, which has no DI.)
+       */
+      '@typescript-eslint/consistent-type-imports': 'off',
+
       '@typescript-eslint/no-unused-vars': [
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
