@@ -79,6 +79,11 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      # Includes the architecture regression guard
+      # (apps/api/test/architecture/boundaries.spec.ts). The lint step above
+      # only proves clean code is clean — it passes just as happily if the
+      # boundary rules silently stop firing, which has happened once already.
+      # That guard asserts the rules REJECT known-bad code.
       - name: Test
         run: pnpm test
 
