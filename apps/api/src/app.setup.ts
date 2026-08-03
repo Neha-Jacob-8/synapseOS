@@ -27,6 +27,35 @@ export const configureApp = (
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
 
   /**
+   * Authenticated responses must never be cached.
+   *
+   * Express turns on ETags by default, and Nest inherits that. Every response
+   * therefore carried a validator but no `Cache-Control`, which left two
+   * problems:
+   *
+   *   1. PRIVACY. An employee list or an audit trail could be written to the
+   *      browser's on-disk cache and survive logout — on a shared machine, the
+   *      next person can read it out of the profile directory. This is an HR
+   *      tool; those responses are exactly the ones that must not persist.
+   *
+   *   2. CORRECTNESS. Responses came back 304 Not Modified, and `fetch()`
+   *      reports `response.ok === false` for a 304. Any client that branches on
+   *      `ok` treats a perfectly good cached response as a failure, so the page
+   *      breaks intermittently — only once the browser has something cached,
+   *      which is why it looks random.
+   *
+   * `no-store` is stronger than `no-cache`: it forbids writing the response
+   * down at all, rather than merely requiring revalidation. ETag generation is
+   * switched off with it, since a validator is pointless once nothing is stored
+   * and hashing every response body costs real CPU.
+   */
+  app.getHttpAdapter().getInstance().set('etag', false);
+  app.use((_request: unknown, response: { setHeader: (k: string, v: string) => void }, next: () => void) => {
+    response.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+
+  /**
    * The refresh token arrives as an httpOnly cookie (§2.5), so the auth
    * controller needs `request.cookies`. Nothing else reads a cookie — the
    * access token is a bearer header, which is what keeps authenticated calls

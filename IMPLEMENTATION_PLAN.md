@@ -312,6 +312,13 @@ development over `http://` uses `lax`, since browsers only honour
 read it. Switching to option B would be a change to one file
 (`interface/http/refresh-cookie.ts`) plus the refresh handler's token source.
 
+**Update (Phase 1, after the first generation):** the generated app is now
+checked in under `Frontend/`. It is still *authored* in AI Studio — the prompt
+lives in `docs/ai-studio-prompt.md` and regeneration is the expected workflow —
+but the export is version-controlled so hand-fixes survive, and so the client
+and the API move in one reviewable commit. What has NOT changed is that the API
+treats it as an untrusted client like any other.
+
 **3. Phase 2 changes shape.** It was "Web App Shell." There is no web app to
 build here, so it becomes contract publication and integration verification — see
 the revised Phase 2.
