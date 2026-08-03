@@ -7,6 +7,13 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: ['src/**/*.spec.ts', 'test/**/*.spec.ts'],
+    /**
+     * Integration tests need a live Postgres and Redis, so they run from
+     * `vitest.integration.config.mts` under `pnpm test:integration`. Keeping
+     * them out of here means `pnpm test` needs no infrastructure and stays
+     * fast enough to run on every save.
+     */
+    exclude: ['node_modules/**', 'dist/**', 'test/integration/**'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov'],

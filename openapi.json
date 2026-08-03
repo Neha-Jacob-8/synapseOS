@@ -1,6 +1,408 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/api/v1/audit": {
+      "get": {
+        "description": "Every HR elevated-access grant appears here, along with account lifecycle events and detected refresh-token reuse. Entries never contain workspace content — only the fact that access happened, who by, and about whom.",
+        "operationId": "Audit_list",
+        "parameters": [
+          {
+            "name": "subjectUserId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "actorUserId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "required": false,
+            "in": "query",
+            "description": "ISO timestamp cursor.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 50,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AuditEntryResponse"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "List audit entries, newest first",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "description": "Returns an access token in the body and sets an httpOnly refresh cookie. A user with an outstanding temporary password still receives a session — `mustChangePassword` is true and every other endpoint returns 412 until the password is rotated.",
+        "operationId": "Auth_login",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credentials. Identical for every cause."
+          }
+        },
+        "summary": "Exchange credentials for a session",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "description": "Consumes the refresh cookie and issues a new pair. Refresh tokens are single-use: presenting one twice is treated as a leak and revokes every session in that lineage.",
+        "operationId": "Auth_refresh",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Rotate the session",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "description": "Revokes the refresh lineage and denylists the access token. Always succeeds.",
+        "operationId": "Auth_logout",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogOutDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Signed out."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "End the session",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/password": {
+      "post": {
+        "description": "Completes a forced rotation, or is used voluntarily. Every existing session is revoked and a fresh pair is returned, so the caller stays signed in here and nowhere else.",
+        "operationId": "Auth_password",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "New password fails the strength policy."
+          },
+          "401": {
+            "description": "Current password is incorrect."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Change your own password",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "description": "Capabilities are returned explicitly so the frontend never has to infer permissions from the role name — Admin and HR hold disjoint sets, not nested ones (§1.2).",
+        "operationId": "Auth_me",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "The current user and their capabilities",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/accounts": {
+      "post": {
+        "description": "Admin creates HR accounts; HR creates employee accounts. The temporary password is returned once and never again.",
+        "operationId": "Accounts_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAccountDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemporaryCredentialResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You may not create accounts of that role."
+          },
+          "409": {
+            "description": "That email is already registered."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Provision an account",
+        "tags": [
+          "accounts"
+        ]
+      },
+      "get": {
+        "description": "Admin sees HR accounts, HR sees employees. This is account METADATA only — reading an employee's workspace content is a separate, audited operation.",
+        "operationId": "Accounts_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AccountResponse"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "List the accounts you manage",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/api/v1/accounts/{userId}/activate": {
+      "post": {
+        "description": "Does not restore previously revoked sessions — the user logs in again.",
+        "operationId": "Accounts_activate",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Activated."
+          },
+          "404": {
+            "description": "No such account, or not one you manage."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Reactivate an account",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/api/v1/accounts/{userId}/deactivate": {
+      "post": {
+        "description": "Revokes every session and denylists outstanding access tokens, so access ends immediately rather than at the next token expiry. Data is retained.",
+        "operationId": "Accounts_deactivate",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deactivated."
+          },
+          "412": {
+            "description": "An account cannot deactivate itself."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Deactivate an account",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/api/v1/accounts/{userId}/credential-reset": {
+      "post": {
+        "description": "Ends every live session for that account, so a reset prompted by a suspected compromise ejects whoever is already in.",
+        "operationId": "Accounts_reset",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemporaryCredentialResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Issue a new temporary password",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
     "/health": {
       "get": {
         "description": "Returns 200 whenever the process is running. Checks no dependencies.",
@@ -209,6 +611,291 @@
         "type": "http"
       }
     },
-    "schemas": {}
+    "schemas": {
+      "AuditEntryResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "WORKSPACE_ELEVATED_ACCESS",
+              "ACCOUNT_CREATED",
+              "ACCOUNT_ACTIVATED",
+              "ACCOUNT_DEACTIVATED",
+              "CREDENTIAL_RESET",
+              "PASSWORD_CHANGED",
+              "SESSION_REUSE_DETECTED"
+            ]
+          },
+          "actorUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "actorDisplayName": {
+            "type": "string"
+          },
+          "subjectUserId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "subjectDisplayName": {
+            "type": "string",
+            "nullable": true
+          },
+          "justification": {
+            "type": "string",
+            "nullable": true,
+            "description": "Reason given for elevated access. Blank is allowed, and worth asking about."
+          },
+          "correlationId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Matches the `x-request-id` header, so an entry ties back to its log lines."
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "actorUserId",
+          "actorDisplayName",
+          "subjectUserId",
+          "subjectDisplayName",
+          "justification",
+          "correlationId",
+          "occurredAt"
+        ]
+      },
+      "LogInDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "format": "email",
+            "example": "priya@example.com"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Plaintext password. Never logged (see LoggingModule redaction)."
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ]
+      },
+      "ActorResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "HR",
+              "EMPLOYEE"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "ACTIVE",
+              "DEACTIVATED"
+            ]
+          },
+          "capabilities": {
+            "description": "Capabilities granted to this role. The frontend should drive menu visibility from this list rather than from the role name — the two axes of authority do not form a hierarchy (§1.2).",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "displayName",
+          "role",
+          "status",
+          "capabilities"
+        ]
+      },
+      "SessionResponse": {
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string",
+            "description": "Bearer token. Hold in memory only — never localStorage (§2.5)."
+          },
+          "accessTokenExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "mustChangePassword": {
+            "type": "boolean",
+            "description": "When true, every endpoint except password change and logout returns 412 with code `auth.password_change_required` until the password is rotated."
+          },
+          "user": {
+            "$ref": "#/components/schemas/ActorResponse"
+          }
+        },
+        "required": [
+          "accessToken",
+          "accessTokenExpiresAt",
+          "mustChangePassword",
+          "user"
+        ]
+      },
+      "LogOutDto": {
+        "type": "object",
+        "properties": {
+          "everywhere": {
+            "type": "boolean",
+            "default": false,
+            "description": "Sign out of every device, not just this one."
+          }
+        }
+      },
+      "ChangePasswordDto": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The password being replaced. Required even for a forced rotation."
+          },
+          "newPassword": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ]
+      },
+      "CreateAccountDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "format": "email",
+            "example": "priya@example.com"
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "example": "Priya Raman"
+          },
+          "role": {
+            "type": "string",
+            "description": "ADMIN is absent on purpose. Nobody creates an Admin through the API — the\nfirst is seeded, and there is no endpoint that mints administrative\nauthority. Leaving it out of the enum means the OpenAPI spec says so too.",
+            "enum": [
+              "HR",
+              "EMPLOYEE"
+            ]
+          }
+        },
+        "required": [
+          "email",
+          "displayName",
+          "role"
+        ]
+      },
+      "TemporaryCredentialResponse": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "temporaryPassword": {
+            "type": "string",
+            "description": "Shown exactly once. It is stored only as an Argon2id hash, so it cannot be retrieved again — a lost temporary password needs a fresh reset. Deliver it out of band."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "userId",
+          "temporaryPassword",
+          "expiresAt"
+        ]
+      },
+      "AccountResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "HR",
+              "EMPLOYEE"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "ACTIVE",
+              "DEACTIVATED"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deactivatedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "displayName",
+          "role",
+          "status",
+          "createdAt",
+          "deactivatedAt"
+        ]
+      }
+    }
   }
 }

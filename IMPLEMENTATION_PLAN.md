@@ -300,9 +300,17 @@ simply not sent on API calls. Three options, in order of preference:
 | C. Same-origin proxy | Reverse-proxy the API under the frontend's domain | Best of both, but needs deploy-time control we don't have with AI Studio hosting. |
 
 **Decision: A, with B as an explicit documented fallback.** The access token is
-held in memory by the client either way — never in `localStorage`. This is
-settled in Phase 1; Phase 0 only needs the CORS allowlist wired and
-configurable.
+held in memory by the client either way — never in `localStorage`.
+
+**Implemented in Phase 1.** `AUTH_COOKIE_SAMESITE` selects the policy, and the
+env schema *forces* `none` in production — a lax cookie against a separate
+frontend origin is simply never sent, so login appears to work and every
+subsequent refresh 401s, with nothing in the logs to explain it. Local
+development over `http://` uses `lax`, since browsers only honour
+`SameSite=None` together with `Secure`. The cookie is scoped to
+`/api/v1/auth`, not `/`, so it rides along only with the two endpoints that
+read it. Switching to option B would be a change to one file
+(`interface/http/refresh-cookie.ts`) plus the refresh handler's token source.
 
 **3. Phase 2 changes shape.** It was "Web App Shell." There is no web app to
 build here, so it becomes contract publication and integration verification — see
@@ -934,7 +942,7 @@ product — that's the structural check on "the chatbot is additive."
 
 ---
 
-### Phase 0 — Foundation
+### Phase 0 — Foundation ✅ SHIPPED
 **Goal:** A running skeleton with all infrastructure wired and CI green.
 **Size:** S
 
@@ -953,9 +961,24 @@ product — that's the structural check on "the chatbot is additive."
 
 ---
 
-### Phase 1 — Identity & Access
+### Phase 1 — Identity & Access ✅ SHIPPED
 **Goal:** Full account lifecycle and the authorization primitives everything else depends on.
 **Size:** L
+
+> **Delivered beyond the original list**, because building it surfaced gaps the
+> plan had not named:
+> - **Refresh-token rotation with reuse detection.** Rotation alone is not the
+>   security property; detecting a replayed token and revoking the whole family
+>   is. Without it a leaked refresh token is undetectable and lasts until expiry.
+> - **Millisecond-precision issue-time watermarks on the denylist.** Revocation
+>   is "everything for this user issued before T", not a flag. A flag would log
+>   the user out of the password change they just performed, because JWT `iat`
+>   is second-granular and the replacement token ties with the cutoff.
+> - **`account_credential:reset` granted to Admin as well as HR.** The original
+>   capability list left an Admin unable to recover a locked-out HR account
+>   through the API at all.
+> - **A capability list on `/auth/me`**, so the frontend never infers
+>   permissions from the role name — Admin and HR hold disjoint sets.
 
 - `Identity` / `Credential` / `Session` model per §3.5; Argon2id hashing
 - JWT access + rotating refresh (httpOnly cookie), Redis denylist for revocation
@@ -970,6 +993,13 @@ product — that's the structural check on "the chatbot is additive."
 negative cases: Admin **cannot** read an employee workspace; HR access to an
 employee workspace writes exactly one audit entry; a deactivated user's existing
 refresh token is rejected.
+
+**Met.** 30 integration tests in `apps/api/test/integration/identity-access.spec.ts`,
+run in CI against a real Postgres and Redis. Since no product endpoint reads
+workspace content until Phase 3, a test-only probe controller mounts inside the
+real application behind the real guard chain — it declares
+`@RequiresWorkspaceScope()` and receives an authorized `@Scope()`, exactly as a
+task controller will.
 
 ---
 

@@ -1,12 +1,11 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe, VersioningType } from '@nestjs/common';
 import { SwaggerModule } from '@nestjs/swagger';
 import { Logger } from 'nestjs-pino';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { configureApp } from './app.setup';
 import { AppConfig } from './shared/config/config.module';
-import { ProblemDetailsFilter } from './shared/http/problem-details.filter';
 import { buildOpenApiDocument } from './openapi/openapi.config';
 
 async function bootstrap(): Promise<void> {
@@ -19,8 +18,9 @@ async function bootstrap(): Promise<void> {
   const config = app.get(AppConfig);
   app.useLogger(app.get(Logger));
 
-  app.setGlobalPrefix('api', { exclude: ['health', 'health/ready'] });
-  app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
+  // Prefix, versioning, cookies, validation, error envelope — shared with the
+  // spec generator and the integration harness so the three cannot diverge.
+  configureApp(app, { exposeInternalErrors: !config.isProduction });
 
   app.use(
     helmet({
@@ -46,18 +46,6 @@ async function bootstrap(): Promise<void> {
     exposedHeaders: ['X-Request-Id'],
     maxAge: 86_400,
   });
-
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true, // strip unknown properties
-      forbidNonWhitelisted: true, // ...and reject requests that send them
-      transform: true,
-      transformOptions: { enableImplicitConversion: true },
-    }),
-  );
-
-  // Internal error detail is echoed in development only.
-  app.useGlobalFilters(new ProblemDetailsFilter(!config.isProduction));
 
   app.enableShutdownHooks();
 

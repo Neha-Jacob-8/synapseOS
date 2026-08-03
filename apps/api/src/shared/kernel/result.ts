@@ -43,6 +43,10 @@ export class Ok<T, E> {
   unwrap(): T {
     return this.value;
   }
+
+  unwrapErr(): E {
+    throw new Error(`Called unwrapErr() on an Ok: ${JSON.stringify(this.value)}`);
+  }
 }
 
 export class Err<T, E> {
@@ -78,6 +82,15 @@ export class Err<T, E> {
     throw this.error instanceof Error
       ? this.error
       : new Error(`Called unwrap() on an Err: ${JSON.stringify(this.error)}`);
+  }
+
+  /**
+   * The mirror of `unwrap()`. Without it, asserting on a failure means either
+   * an `if (result.isErr())` dance in every test or reaching for `.error` on a
+   * union that has not been narrowed.
+   */
+  unwrapErr(): E {
+    return this.error;
   }
 }
 

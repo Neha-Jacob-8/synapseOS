@@ -7,6 +7,13 @@
  * The check is what makes the committed artifact trustworthy: without it, the
  * spec silently rots the first time someone changes a DTO and forgets to
  * regenerate, and the AI Studio client is then generated from a lie (§2.5).
+ *
+ * Runs from `dist/`, not through tsx, and that is deliberate. Booting the app
+ * requires NestJS to resolve constructor dependencies from `design:paramtypes`
+ * metadata, which esbuild-based runners silently omit; every injected
+ * dependency then arrives as `undefined` and the spec generation dies
+ * somewhere unrelated. `tsc` emits the metadata, so the build output is the
+ * only faithful way to boot the real application graph.
  */
 
 import 'reflect-metadata';
@@ -15,6 +22,7 @@ import { writeFile, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { AppModule } from '../app.module';
+import { configureApp } from '../app.setup';
 import { buildOpenApiDocument } from './openapi.config';
 
 const SPEC_PATH = resolve(__dirname, '../../../../openapi.json');
@@ -26,6 +34,12 @@ async function main(): Promise<void> {
 
   // `logger: false` keeps Nest's startup banner out of CI output.
   const app = await NestFactory.create(AppModule, { logger: false });
+  /**
+   * The SAME setup the server uses. Without it the document is generated from
+   * unprefixed, unversioned routes — the spec says `/accounts`, the server
+   * serves `/api/v1/accounts`, and the generated client 404s on every call.
+   */
+  configureApp(app, { exposeInternalErrors: false });
   // `init()` (not `listen()`) — routes are registered without binding a port.
   await app.init();
 

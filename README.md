@@ -15,13 +15,15 @@ Architecture and SOLID.
 
 ## Status
 
-**Phase 0 — Foundation.** Infrastructure and the application skeleton. No
-feature modules yet; see the phase plan for what lands when.
+**Phase 1 complete.** Login, account lifecycle, and the authorization
+primitives every later module depends on. Workspace CONTENT (tasks, documents,
+meetings) starts in Phase 3 — `WorkspaceScope` exists and is enforced, but so
+far it guards no product endpoint.
 
 | Phase | Scope | State |
 |---|---|---|
-| 0 | Foundation: monorepo, infra, kernel, CI | 🔨 in progress |
-| 1 | Identity & access, `WorkspaceScope` | ⬜ |
+| 0 | Foundation: monorepo, infra, kernel, CI | ✅ |
+| 1 | Identity & access, `WorkspaceScope` | ✅ |
 | 2 | API contract & frontend integration | ⬜ |
 | 3 | Tasks (reference module) | ⬜ |
 | 4 | Async infrastructure & documents | ⬜ |
@@ -71,7 +73,13 @@ cp apps/api/.env.example apps/api/.env
 # 4. Apply migrations
 pnpm db:migrate
 
-# 5. Run
+# 5. Seed the first Admin
+#    Account creation requires an authenticated Admin, so the first one cannot
+#    come from the API. Uses BOOTSTRAP_ADMIN_* from .env; refuses to run if an
+#    Admin already exists.
+pnpm --filter @synapseos/api db:seed
+
+# 6. Run
 pnpm dev
 ```
 
@@ -96,10 +104,12 @@ MinIO console at `http://localhost:9001`.
 |---|---|
 | `pnpm dev` | API in watch mode |
 | `pnpm build` | Build all workspaces |
-| `pnpm test` | Run tests |
+| `pnpm test` | Unit tests — no infrastructure needed |
+| `pnpm --filter @synapseos/api test:integration` | Integration tests — needs Postgres + Redis |
 | `pnpm lint` | ESLint — **includes architecture boundary enforcement** |
 | `pnpm typecheck` | Type check, no emit |
 | `pnpm db:migrate` | Create and apply a migration |
+| `pnpm --filter @synapseos/api db:seed` | Seed the bootstrap Admin |
 | `pnpm openapi:generate` | Regenerate `openapi.json` |
 | `pnpm openapi:check` | Fail if the committed spec is stale (CI gate) |
 | `pnpm infra:up` / `infra:down` | Start / stop containers |
@@ -150,6 +160,12 @@ layer, and that every retrieval repository requires. The AI layer inherits this
 unchanged: a supervisor chatbot delegates to four domain sub-agents, and no
 agent's tools accept a user identifier, so a prompt-injected document cannot
 express "fetch someone else's data." See `IMPLEMENTATION_PLAN.md` §3.1.
+
+Roles are **not** a ladder. Admin holds every account-management capability and
+**no** access to employee workspace data; HR holds the workspace access Admin
+lacks, and every use of it writes an audit entry before the data is read. The
+grant table is `apps/api/src/shared/kernel/authority.ts` — one file, readable in
+a minute, and the only place authority is defined.
 
 ---
 

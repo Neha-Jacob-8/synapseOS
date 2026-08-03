@@ -7,6 +7,7 @@ import {
   type HealthCheckResult,
   type HealthIndicatorResult,
 } from '@nestjs/terminus';
+import { Public } from '../../../../shared/auth';
 import { HealthProbe } from '../../application/ports/health-probe.port';
 
 /**
@@ -27,6 +28,13 @@ import { HealthProbe } from '../../application/ports/health-probe.port';
  * boundary and nowhere else.
  */
 @ApiTags('health')
+/**
+ * Unauthenticated. A liveness probe that needs a token is a probe that reports
+ * the process as dead whenever the auth dependency is down, which is the
+ * opposite of what liveness is for — and the orchestrator would restart a
+ * perfectly healthy container.
+ */
+@Public()
 /**
  * VERSION_NEUTRAL: probes live at `/health`, never `/v1/health`.
  * Kubernetes/load-balancer probe URLs must not move when the API version bumps —

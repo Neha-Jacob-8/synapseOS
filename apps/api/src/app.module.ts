@@ -2,7 +2,10 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from './shared/config/config.module';
 import { LoggingModule } from './shared/logging/logging.module';
 import { PersistenceModule } from './shared/persistence/persistence.module';
+import { RequestContextModule } from './shared/request-context/request-context.module';
+import { AuditModule } from './modules/audit/audit.module';
 import { HealthModule } from './modules/health/health.module';
+import { IdentityModule } from './modules/identity/identity.module';
 
 /**
  * Composition root.
@@ -18,10 +21,15 @@ import { HealthModule } from './modules/health/health.module';
     ConfigModule,
     LoggingModule,
     PersistenceModule,
+    RequestContextModule,
 
-    // Feature modules
+    // Feature modules.
+    // AuditModule precedes IdentityModule: identity's use cases resolve
+    // `AuditTrail`, and the module that binds a port must be registered before
+    // the module that injects it.
+    AuditModule,
+    IdentityModule,
     HealthModule,
-    // Phase 1: IdentityModule, AuditModule
     // Phase 3: TasksModule
     // Phase 4: DocumentsModule
     // Phase 5: SearchModule

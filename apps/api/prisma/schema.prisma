@@ -55,3 +55,185 @@ model OutboxEvent {
   @@index([aggregateType, aggregateId])
   @@map("outbox_events")
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Identity & Access (Phase 1) — IMPLEMENTATION_PLAN.md §1.2, §3.5
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Roles are a closed set, not a rank. Nothing orders these — see
+/// `shared/kernel/authority.ts` for why a linear ladder was rejected.
+enum Role {
+  ADMIN
+  HR
+  EMPLOYEE
+
+  @@map("role")
+}
+
+enum AccountStatus {
+  /// Created but has not completed first login (temporary password outstanding).
+  PENDING
+  ACTIVE
+  /// Access revoked. Rows are kept: their tasks, documents and audit entries
+  /// must survive the person leaving, so accounts are never hard-deleted.
+  DEACTIVATED
+
+  @@map("account_status")
+}
+
+/// The person. Stable across authentication methods (§3.5).
+///
+/// Deliberately holds no password. Coupling "who a user is" to "they have a
+/// password row" is the mistake that makes adding SSO a schema migration
+/// instead of a new strategy class.
+model Identity {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  /// Stored lowercase; the domain normalises before it ever reaches here, so a
+  /// plain unique index is enough to make "same address, different case" a
+  /// conflict rather than a duplicate account.
+  email       String        @unique @db.VarChar(320)
+  displayName String        @map("display_name") @db.VarChar(120)
+  role        Role
+  status      AccountStatus @default(PENDING)
+
+  /// Who provisioned this account. Null for the bootstrap Admin, which by
+  /// definition has no creator.
+  createdById String?    @map("created_by_id") @db.Uuid
+  createdBy   Identity?  @relation("IdentityCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  created     Identity[] @relation("IdentityCreatedBy")
+
+  deactivatedAt DateTime? @map("deactivated_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  passwordCredential PasswordCredential?
+  sessions           Session[]
+
+  auditEntriesAsActor   AuditEntry[] @relation("AuditActor")
+  auditEntriesAsSubject AuditEntry[] @relation("AuditSubject")
+
+  /// `SubjectDirectory.activeRoleOf` runs on every elevated authorization —
+  /// i.e. on the hot path of HR requests — and filters on exactly this pair.
+  @@index([status, role])
+  @@map("identities")
+}
+
+/// Password proof-of-identity. One row per identity, at most.
+///
+/// A separate table per credential TYPE rather than one polymorphic table with
+/// nullable columns: an `OidcCredential` shares almost no columns with this
+/// (no hash, no rotation deadline, but an issuer and a subject). Merging them
+/// would mean a wide table where half the columns are null and no constraint
+/// can say which half. `AuthenticationStrategy` is where the polymorphism
+/// belongs — in behaviour, not in a discriminator column.
+model PasswordCredential {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  identityId String   @unique @map("identity_id") @db.Uuid
+  identity   Identity @relation(fields: [identityId], references: [id], onDelete: Cascade)
+
+  /// Argon2id, encoded PHC string (algorithm + params + salt + tag). The
+  /// parameters travel with the hash, so raising the cost factor later does not
+  /// invalidate existing credentials.
+  hash String @db.Text
+
+  /// Set when HR issues a temporary password. A global guard blocks every other
+  /// endpoint until it clears (§3.5).
+  mustChangePassword Boolean @default(true) @map("must_change_password")
+
+  /// Deadline on a temporary password. Past it, the credential no longer
+  /// authenticates at all — an unused temp password should not stay valid
+  /// indefinitely.
+  temporaryExpiresAt DateTime? @map("temporary_expires_at") @db.Timestamptz(3)
+
+  passwordChangedAt DateTime @default(now()) @map("password_changed_at") @db.Timestamptz(3)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("password_credentials")
+}
+
+/// A refresh-token lineage. Issued after any successful authentication,
+/// regardless of which strategy proved identity.
+model Session {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  identityId String   @map("identity_id") @db.Uuid
+  identity   Identity @relation(fields: [identityId], references: [id], onDelete: Cascade)
+
+  /// SHA-256 of the refresh token. The token itself is never stored — a stolen
+  /// database dump must not yield usable credentials.
+  refreshTokenHash String @unique @map("refresh_token_hash") @db.Char(64)
+
+  /// Groups every rotation descended from one login. Refresh rotation issues a
+  /// new row and retires this one; presenting a RETIRED token means it leaked,
+  /// so the whole family is revoked at once rather than just that row.
+  familyId String @map("family_id") @db.Uuid
+
+  issuedAt  DateTime  @default(now()) @map("issued_at") @db.Timestamptz(3)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// Set when this token is exchanged for its successor.
+  rotatedAt DateTime? @map("rotated_at") @db.Timestamptz(3)
+  /// Set on logout, deactivation, or reuse detection.
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  /// Context for the session list an employee sees, and for incident review.
+  userAgent String? @map("user_agent") @db.VarChar(400)
+  ipAddress String? @map("ip_address") @db.VarChar(45)
+
+  @@index([identityId, revokedAt])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+enum AuditAction {
+  /// HR read an employee's workspace under elevated access (§3.1).
+  WORKSPACE_ELEVATED_ACCESS
+  ACCOUNT_CREATED
+  ACCOUNT_ACTIVATED
+  ACCOUNT_DEACTIVATED
+  CREDENTIAL_RESET
+  PASSWORD_CHANGED
+  SESSION_REUSE_DETECTED
+
+  @@map("audit_action")
+}
+
+/// Append-only accountability record.
+///
+/// No `updatedAt` and no delete path anywhere in the code: an audit row that
+/// can be edited is not evidence of anything. Retention/rotation is a Phase 10
+/// concern and will be a scheduled archival job, not an UPDATE.
+model AuditEntry {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  action AuditAction
+
+  actorUserId String   @map("actor_user_id") @db.Uuid
+  actor       Identity @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  /// Whose data or account the action concerned. Null for actions that have no
+  /// second party.
+  subjectUserId String?   @map("subject_user_id") @db.Uuid
+  subject       Identity? @relation("AuditSubject", fields: [subjectUserId], references: [id], onDelete: Restrict)
+
+  /// Caller-supplied reason for elevated access. Not validated — its value is
+  /// that a human reviewing the trail can ask about a blank one.
+  justification String? @db.VarChar(1000)
+
+  /// Ties the entry back to the originating HTTP request (see LoggingModule).
+  correlationId String? @map("correlation_id") @db.VarChar(64)
+
+  /// Action-specific detail. Never contains workspace CONTENT — the trail
+  /// records that access happened, not a copy of what was read.
+  metadata Json?
+
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  @@index([subjectUserId, occurredAt])
+  @@index([actorUserId, occurredAt])
+  @@index([action, occurredAt])
+  @@map("audit_entries")
+}

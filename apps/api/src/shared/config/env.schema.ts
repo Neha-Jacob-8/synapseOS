@@ -42,6 +42,51 @@ export const envSchema = z
      */
     CORS_ALLOWED_ORIGINS: z.string().default('http://localhost:5173').transform(csv),
 
+    /**
+     * Access-token signing key (Phase 1). HS256 with a shared secret is the
+     * right choice for a single-tenant monolith: there is exactly one issuer
+     * and one verifier, so asymmetric keys would add key distribution for no
+     * benefit. Revisit if a second service ever needs to verify tokens.
+     *
+     * 32 characters minimum — a short secret makes HS256 brute-forceable
+     * offline from a single captured token.
+     */
+    JWT_SECRET: z.string().min(32),
+
+    /**
+     * Short by design. The access token is a bearer credential that no
+     * database check can revoke mid-flight, so its lifetime IS the revocation
+     * delay for anything the denylist misses. Ten minutes trades a refresh
+     * round-trip for a bounded exposure window.
+     */
+    ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(600),
+
+    /** Rotating refresh token lifetime — how long "stay logged in" lasts. */
+    REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(14),
+
+    /** How long a temporary password issued by HR/Admin stays usable. */
+    TEMPORARY_PASSWORD_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(72),
+
+    /**
+     * Refresh-cookie SameSite policy (§2.5). The AI Studio frontend is always
+     * cross-origin, which requires `None` — and browsers only accept
+     * `SameSite=None` together with `Secure`, i.e. over HTTPS. Local
+     * development over http:// therefore defaults to `lax`; production is
+     * forced to `none` below.
+     */
+    AUTH_COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+
+    /** Set when API and frontend share a registrable domain, e.g. `.example.com`. */
+    AUTH_COOKIE_DOMAIN: z.string().min(1).optional(),
+
+    /**
+     * Bootstrap Admin. Applied by `pnpm db:seed` on an empty identities table
+     * and never again — the first account cannot be created through the API,
+     * because creating an account requires an authenticated Admin.
+     */
+    BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
+    BOOTSTRAP_ADMIN_PASSWORD: z.string().min(12).optional(),
+
     // Anthropic — not used until Phase 4, optional so Phase 0 boots without it.
     ANTHROPIC_API_KEY: z.string().min(1).optional(),
   })
@@ -63,6 +108,39 @@ export const envSchema = z
           message: 'ANTHROPIC_API_KEY is required in production.',
         });
       }
+      if (env.AUTH_COOKIE_SAMESITE !== 'none') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['AUTH_COOKIE_SAMESITE'],
+          message:
+            'Must be "none" in production. The frontend is a separate origin (§2.5), and a ' +
+            'lax/strict cookie is simply not sent on cross-site requests — login would appear ' +
+            'to succeed and every subsequent refresh would 401.',
+        });
+      }
+      /**
+       * A signing secret that ships in a repo or a Dockerfile is a signing
+       * secret an attacker can mint tokens with. This catches the common
+       * mistake of promoting `.env.example` to production unchanged.
+       */
+      if (/^(change[-_]?me|secret|dev|test|placeholder)/i.test(env.JWT_SECRET)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['JWT_SECRET'],
+          message: 'JWT_SECRET looks like a placeholder. Generate one: openssl rand -base64 48',
+        });
+      }
+    }
+
+    // Both or neither — a bootstrap email with no password produces an account
+    // nobody can log into, and the seed would look like it succeeded.
+    const bootstrapFields = [env.BOOTSTRAP_ADMIN_EMAIL, env.BOOTSTRAP_ADMIN_PASSWORD];
+    if (bootstrapFields.some(Boolean) && !bootstrapFields.every(Boolean)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['BOOTSTRAP_ADMIN_PASSWORD'],
+        message: 'BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD must be set together.',
+      });
     }
   });
 
