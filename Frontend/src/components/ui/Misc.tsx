@@ -22,9 +22,9 @@ export function Badge({
 }: BadgeProps) {
   const variants = {
     default: 'bg-bg-secondary text-text-secondary',
-    success: 'bg-color-success-bg text-color-success-text',
-    warning: 'bg-color-warning-bg text-color-warning-text',
-    danger: 'bg-color-danger-bg text-color-danger-text',
+    success: 'bg-success-bg text-success-text',
+    warning: 'bg-warning-bg text-warning-text',
+    danger: 'bg-danger-bg text-danger-text',
   };
 
   /**
@@ -57,7 +57,7 @@ export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttrib
     <select
       ref={ref}
       className={cn(
-        "flex h-10 w-full rounded-md border border-color-border bg-transparent px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-color-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+        "flex h-10 w-full rounded-md border border-border bg-transparent px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
         className
       )}
       {...props}

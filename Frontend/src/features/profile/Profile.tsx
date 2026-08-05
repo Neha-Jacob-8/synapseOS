@@ -68,7 +68,7 @@ export function Profile() {
           {user.capabilities.length > 0 ? (
             <div className="flex flex-wrap gap-2">
               {user.capabilities.map((cap) => (
-                <span key={cap} className="inline-flex items-center rounded-md bg-bg-secondary px-2 py-1 text-xs font-medium text-text-secondary ring-1 ring-inset ring-border-color font-mono">
+                <span key={cap} className="inline-flex items-center rounded-md bg-bg-secondary px-2 py-1 text-xs font-medium text-text-secondary ring-1 ring-inset ring-border font-mono">
                   {cap}
                 </span>
               ))}

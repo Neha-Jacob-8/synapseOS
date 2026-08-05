@@ -95,7 +95,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       {isLoading ? (
         <div className="min-h-screen flex items-center justify-center bg-bg-primary text-text-primary">
           <div className="flex flex-col items-center gap-4">
-            <div className="w-8 h-8 border-4 border-color-accent border-t-transparent rounded-full animate-spin" />
+            <div className="w-8 h-8 border-4 border-accent border-t-transparent rounded-full animate-spin" />
             <p className="text-text-secondary text-sm">Loading SynapseOS...</p>
           </div>
         </div>

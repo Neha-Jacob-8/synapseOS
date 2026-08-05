@@ -71,7 +71,7 @@ export function Sidebar({ onClose }: { onClose: () => void }) {
         >
           <span className="text-sm font-medium text-text-primary truncate">{user?.displayName}</span>
           <span className="text-xs text-text-muted truncate">{user?.email}</span>
-          <span className="mt-1 inline-flex w-fit items-center rounded bg-bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-text-secondary ring-1 ring-inset ring-border-color">
+          <span className="mt-1 inline-flex w-fit items-center rounded bg-bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-text-secondary ring-1 ring-inset ring-border">
             {user?.role}
           </span>
         </NavLink>

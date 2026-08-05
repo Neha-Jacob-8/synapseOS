@@ -52,7 +52,7 @@ export function TopBar({ onMenuClick }: { onMenuClick: () => void }) {
       <div className="flex items-center gap-4">
         <button
           onClick={toggleTheme}
-          className="rounded-full p-2 text-text-secondary hover:bg-bg-secondary hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-color-accent"
+          className="rounded-full p-2 text-text-secondary hover:bg-bg-secondary hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           aria-label="Toggle theme"
         >
           {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}

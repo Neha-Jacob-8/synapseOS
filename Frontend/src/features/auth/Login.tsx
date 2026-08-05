@@ -58,7 +58,7 @@ export function Login() {
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
           {globalError && (
-            <div className="rounded-md bg-color-danger-bg p-3 text-sm text-color-danger-text" role="alert">
+            <div className="rounded-md bg-danger-bg p-3 text-sm text-danger-text" role="alert">
               {globalError}
             </div>
           )}

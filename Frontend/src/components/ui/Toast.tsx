@@ -43,8 +43,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             key={t.id}
             className={cn(
               "flex items-start gap-3 p-4 rounded-md border bg-bg-card shadow-lg text-sm",
-              t.type === 'error' && "border-color-danger-text",
-              t.type === 'success' && "border-color-success-text"
+              t.type === 'error' && "border-danger-text",
+              t.type === 'success' && "border-success-text"
             )}
             role="alert"
           >

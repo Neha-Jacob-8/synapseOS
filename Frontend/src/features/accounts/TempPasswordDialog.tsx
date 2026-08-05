@@ -36,7 +36,7 @@ export function TempPasswordDialog({
       preventDismiss={true}
     >
       <div className="space-y-6 pb-2">
-        <div className="bg-color-warning-bg border border-color-warning-text/20 p-4 rounded-md flex gap-3 text-color-warning-text text-sm">
+        <div className="bg-warning-bg border border-warning-text/20 p-4 rounded-md flex gap-3 text-warning-text text-sm">
           <AlertTriangle className="shrink-0 mt-0.5" size={16} />
           <p>
             <strong>This password will never be shown again.</strong> Save it securely and deliver it to the user out of band (e.g. verbally or via secure one-time link). Never paste this into a chat.
@@ -46,7 +46,7 @@ export function TempPasswordDialog({
         <div>
           <label className="block text-sm font-medium mb-2">Temporary Password</label>
           <div className="flex items-center gap-2">
-            <code className="flex-1 block w-full p-4 bg-bg-secondary rounded-md text-center text-xl font-mono tracking-widest border selection:bg-color-accent/20">
+            <code className="flex-1 block w-full p-4 bg-bg-secondary rounded-md text-center text-xl font-mono tracking-widest border selection:bg-accent/20">
               {password}
             </code>
             <Button 
@@ -56,7 +56,7 @@ export function TempPasswordDialog({
               onClick={handleCopy}
               aria-label="Copy password"
             >
-              {copied ? <Check className="text-color-success-text" /> : <Copy />}
+              {copied ? <Check className="text-success-text" /> : <Copy />}
             </Button>
           </div>
         </div>

@@ -156,7 +156,7 @@ export function AccountsList() {
               ))
             ) : isError ? (
               <TableRow>
-                <TableCell colSpan={6} className="h-24 text-center text-color-danger-text">
+                <TableCell colSpan={6} className="h-24 text-center text-danger-text">
                   Failed to load accounts.
                 </TableCell>
               </TableRow>

@@ -115,7 +115,7 @@ export function AuditLog() {
               ))
             ) : isError ? (
               <TableRow>
-                <TableCell colSpan={5} className="h-24 text-center text-color-danger-text">
+                <TableCell colSpan={5} className="h-24 text-center text-danger-text">
                   Failed to load audit logs.
                 </TableCell>
               </TableRow>

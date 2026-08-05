@@ -19,7 +19,7 @@ export function DropdownMenuTrigger({
     <button
       type="button"
       onClick={onClick}
-      className="flex items-center justify-center rounded-md p-2 text-text-secondary hover:bg-bg-secondary hover:text-text-primary focus:outline-none focus:ring-2 focus:ring-color-accent"
+      className="flex items-center justify-center rounded-md p-2 text-text-secondary hover:bg-bg-secondary hover:text-text-primary focus:outline-none focus:ring-2 focus:ring-accent"
       aria-haspopup="menu"
       aria-label={label}
       data-dropdown-trigger
@@ -146,7 +146,7 @@ export function DropdownMenuItem({
       className={cn(
         'block w-full px-4 py-2 text-left text-sm transition-colors',
         isDestructive
-          ? 'text-color-danger-text hover:bg-color-danger-bg/50'
+          ? 'text-danger-text hover:bg-danger-bg/50'
           : 'text-text-primary hover:bg-bg-secondary'
       )}
       role="menuitem"

@@ -11,8 +11,8 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
       <input
         ref={ref}
         className={cn(
-          "flex h-10 w-full rounded-md border bg-transparent px-3 py-2 text-sm placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-color-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
-          error ? "border-color-danger-text focus-visible:ring-color-danger-text" : "border-color-border",
+          "flex h-10 w-full rounded-md border bg-transparent px-3 py-2 text-sm placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+          error ? "border-danger-text focus-visible:ring-danger-text" : "border-border",
           className
         )}
         {...props}
@@ -54,7 +54,7 @@ export function FormField({
       <Label htmlFor={id}>{label}</Label>
       {React.isValidElement(children) ? React.cloneElement(children as any, { id }) : children}
       {hint && !error && <p className="text-xs text-text-muted">{hint}</p>}
-      {error && <p className="text-xs text-color-danger-text" role="alert">{error}</p>}
+      {error && <p className="text-xs text-danger-text" role="alert">{error}</p>}
     </div>
   );
 }

@@ -1,60 +1,112 @@
 @import "tailwindcss";
 
+/**
+ * Class-based dark mode.
+ *
+ * Tailwind v4 wires `dark:` to `prefers-color-scheme` by default, but the theme
+ * toggle sets a `.dark` class on <html>. Without this line the two disagree:
+ * the CSS variables below switch with the toggle while every `dark:` utility
+ * keeps following the OS, so on a light-mode machine the app half-switches.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/**
+ * Design tokens.
+ *
+ * EVERY colour a component references must be declared here. In Tailwind v4 a
+ * token named `--color-x` is what generates `bg-x` / `text-x` / `border-x` /
+ * `ring-x`. A variable defined anywhere else produces NO utility at all — the
+ * class name is silently dropped, with no build error and no warning.
+ *
+ * That is exactly what happened to the semantic colours: they were declared in
+ * `:root` rather than here, so `bg-success-bg`, `text-danger-text` and the rest
+ * emitted nothing. Status pills lost their fill, and the primary button lost
+ * its background entirely — white text on white in light mode.
+ *
+ * The indirection through a second variable (`--color-bg-card: var(--bg-card)`)
+ * is deliberate: the value swaps per theme below while the generated utility
+ * stays one stable class.
+ */
 @theme {
-  --color-accent: #2563eb;
-  --color-accent-hover: #1d4ed8;
-  
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+
   --color-bg-primary: var(--bg-primary);
   --color-bg-secondary: var(--bg-secondary);
   --color-bg-card: var(--bg-card);
-  
+
   --color-text-primary: var(--text-primary);
   --color-text-secondary: var(--text-secondary);
   --color-text-muted: var(--text-muted);
-  
+
   --color-border: var(--border-color);
+
+  --color-success-bg: var(--success-bg);
+  --color-success-text: var(--success-text);
+  --color-warning-bg: var(--warning-bg);
+  --color-warning-text: var(--warning-text);
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-text: var(--danger-text);
 }
 
 @layer base {
   :root {
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+
     --bg-primary: #f9fafb;
     --bg-secondary: #f3f4f6;
     --bg-card: #ffffff;
-    
+
     --text-primary: #111827;
     --text-secondary: #4b5563;
-    --text-muted: #9ca3af;
-    
+    /* Was #9ca3af, which fails AA against the card background. */
+    --text-muted: #6b7280;
+
     --border-color: #e5e7eb;
-    
-    --color-success-bg: #dcfce7;
-    --color-success-text: #166534;
-    --color-warning-bg: #fef3c7;
-    --color-warning-text: #92400e;
-    --color-danger-bg: #fee2e2;
-    --color-danger-text: #b91c1c;
+
+    --success-bg: #dcfce7;
+    --success-text: #166534;
+    --warning-bg: #fef3c7;
+    --warning-text: #92400e;
+    --danger-bg: #fee2e2;
+    --danger-text: #b91c1c;
   }
 
   .dark {
-    --bg-primary: #111827;
+    /* Lifted from the light-mode #2563eb, which does not carry enough contrast
+       against a near-black surface for small text. */
+    --accent: #3b82f6;
+    --accent-hover: #60a5fa;
+
+    --bg-primary: #0b1120;
     --bg-secondary: #1f2937;
-    --bg-card: #1f2937;
-    
+    /* Distinct from --bg-secondary so cards read as raised rather than merging
+       with the surfaces sitting on them. */
+    --bg-card: #111827;
+
     --text-primary: #f9fafb;
     --text-secondary: #d1d5db;
-    --text-muted: #6b7280;
-    
+    --text-muted: #9ca3af;
+
     --border-color: #374151;
-    
-    --color-success-bg: #064e3b;
-    --color-success-text: #a7f3d0;
-    --color-warning-bg: #78350f;
-    --color-warning-text: #fde68a;
-    --color-danger-bg: #7f1d1d;
-    --color-danger-text: #fecaca;
+
+    --success-bg: #064e3b;
+    --success-text: #a7f3d0;
+    --warning-bg: #78350f;
+    --warning-text: #fde68a;
+    --danger-bg: #7f1d1d;
+    --danger-text: #fecaca;
   }
 
   body {
     @apply bg-bg-primary text-text-primary font-sans antialiased;
+  }
+
+  /* So a bare `border` matches the token, rather than Tailwind's default grey. */
+  *,
+  ::after,
+  ::before {
+    border-color: var(--border-color);
   }
 }
