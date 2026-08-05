@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -31,14 +31,42 @@ export function CreateAccountModal({
 }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+
+  /**
+   * Offer only the roles this caller can actually create.
+   *
+   * Admin holds `hr_account:manage`; HR holds `employee_account:manage`. They
+   * are DISJOINT — Admin cannot create employees and HR cannot create HR — so
+   * a hardcoded list is wrong for everyone. It previously listed Employee
+   * unconditionally AND defaulted to it, which meant an Admin filling the form
+   * and pressing Create got "You may not create EMPLOYEE accounts" every time
+   * unless they noticed they had to change a dropdown that should not have
+   * offered the option at all.
+   */
   const canCreateHR = useCapability('hr_account:manage');
+  const canCreateEmployee = useCapability('employee_account:manage');
+
+  const availableRoles = [
+    ...(canCreateHR ? [{ value: 'HR' as const, label: 'HR' }] : []),
+    ...(canCreateEmployee ? [{ value: 'EMPLOYEE' as const, label: 'Employee' }] : []),
+  ];
+
+  const defaultRole = availableRoles[0]?.value ?? 'EMPLOYEE';
 
   const { register, handleSubmit, formState: { errors }, setError, reset } = useForm<CreateAccountForm>({
     resolver: zodResolver(createAccountSchema),
-    defaultValues: {
-      role: 'EMPLOYEE'
-    }
+    defaultValues: { role: defaultRole },
   });
+
+  /**
+   * Re-seed the form each time the modal opens. `defaultValues` is only read on
+   * first mount, and the dialog now stays mounted permanently (so it can be
+   * closed properly rather than unmounted mid-open), which would otherwise
+   * leave the previous attempt's values in the fields.
+   */
+  useEffect(() => {
+    if (isOpen) reset({ role: defaultRole });
+  }, [isOpen, defaultRole, reset]);
 
   const createMutation = useMutation({
     mutationFn: accountsApi.create,
@@ -87,10 +115,27 @@ export function CreateAccountModal({
           />
         </FormField>
 
-        <FormField label="Role" error={errors.role?.message}>
+        <FormField
+          label="Role"
+          error={errors.role?.message}
+          hint={
+            availableRoles.length === 1
+              ? `Your role can provision ${availableRoles[0]?.label} accounts only.`
+              : undefined
+          }
+        >
+          {/*
+            Deliberately NOT `disabled` when there is a single option:
+            react-hook-form omits disabled fields from the submitted values, so
+            `role` would arrive as undefined and fail validation. One option is
+            already unchangeable.
+          */}
           <Select {...register('role')}>
-            <option value="EMPLOYEE">Employee</option>
-            {canCreateHR && <option value="HR">HR</option>}
+            {availableRoles.map((role) => (
+              <option key={role.value} value={role.value}>
+                {role.label}
+              </option>
+            ))}
           </Select>
         </FormField>
 
