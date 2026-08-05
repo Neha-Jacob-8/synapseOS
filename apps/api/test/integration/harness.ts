@@ -45,7 +45,11 @@ export class TestHarness {
     const app = moduleRef.createNestApplication({ logger: false });
 
     // The real pipeline, from the same function main.ts uses.
-    configureApp(app, { exposeInternalErrors: true });
+    configureApp(app, {
+      exposeInternalErrors: true,
+      // Matches .env.example, so the contract test exercises a real allowlist.
+      corsOrigins: ['http://localhost:5173'],
+    });
 
     await app.init();
 

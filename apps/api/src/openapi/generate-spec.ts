@@ -39,7 +39,7 @@ async function main(): Promise<void> {
    * unprefixed, unversioned routes — the spec says `/accounts`, the server
    * serves `/api/v1/accounts`, and the generated client 404s on every call.
    */
-  configureApp(app, { exposeInternalErrors: false });
+  configureApp(app, { exposeInternalErrors: false, corsOrigins: [] });
   // `init()` (not `listen()`) — routes are registered without binding a port.
   await app.init();
 

@@ -24,7 +24,7 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
-    include: ['test/integration/**/*.spec.ts'],
+    include: ['test/integration/**/*.spec.ts', 'test/contract/**/*.spec.ts'],
     globalSetup: ['test/integration/global-setup.ts'],
     /**
      * One process, one file at a time. These tests truncate shared tables

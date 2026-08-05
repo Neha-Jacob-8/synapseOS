@@ -20,7 +20,10 @@ async function bootstrap(): Promise<void> {
 
   // Prefix, versioning, cookies, validation, error envelope — shared with the
   // spec generator and the integration harness so the three cannot diverge.
-  configureApp(app, { exposeInternalErrors: !config.isProduction });
+  configureApp(app, {
+    exposeInternalErrors: !config.isProduction,
+    corsOrigins: config.get('CORS_ALLOWED_ORIGINS'),
+  });
 
   app.use(
     helmet({
@@ -30,22 +33,6 @@ async function bootstrap(): Promise<void> {
     }),
   );
 
-  /**
-   * CORS. The frontend is built in AI Studio and is therefore always a
-   * different origin (§2.5).
-   *
-   * `credentials: true` is required for the refresh cookie, and it is precisely
-   * why the allowlist holds exact origins and never `*` — the two are mutually
-   * exclusive per the CORS spec, and a wildcard here would silently break auth.
-   */
-  app.enableCors({
-    origin: config.get('CORS_ALLOWED_ORIGINS'),
-    credentials: true,
-    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
-    exposedHeaders: ['X-Request-Id'],
-    maxAge: 86_400,
-  });
 
   app.enableShutdownHooks();
 

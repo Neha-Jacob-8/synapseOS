@@ -99,10 +99,19 @@ jobs:
       - name: Build
         run: pnpm build
 
-      # A real Nest app against real Postgres and Redis. These are the Phase 1
-      # exit criteria: Admin cannot read an employee workspace, HR access writes
-      # exactly one audit entry, a deactivated user's refresh token is rejected.
-      - name: Integration tests
+      # A real Nest app against real Postgres and Redis. Two suites:
+      #
+      #   integration/ — the Phase 1 exit criteria. Admin cannot read an
+      #     employee workspace, HR access writes exactly one audit entry, a
+      #     deactivated user's refresh token is rejected.
+      #
+      #   contract/ — asserts openapi.json tells the TRUTH about the server.
+      #     The frontend is generated from that file (§2.5), so a spec that
+      #     drifts becomes a runtime bug in someone else's codebase. Checks
+      #     every advertised route resolves, every operation documented as
+      #     secured rejects anonymous calls, live responses validate against
+      #     the published schemas, and the CORS/cookie behaviour holds.
+      - name: Integration and contract tests
         run: pnpm --filter @synapseos/api test:integration
 
       # The frontend is generated from openapi.json (§2.5). A stale spec means

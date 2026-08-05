@@ -16,12 +16,19 @@ import { ProblemDetailsFilter } from './shared/http/problem-details.filter';
  * a generated client that 404s on every call, with a spec that looks correct
  * in review.
  *
- * CORS, helmet, Swagger UI and `listen()` stay in main.ts: they are properties
- * of a deployed server, not of the API's shape.
+ * CORS lives here too, even though the allowlist itself is deployment config.
+ * The frontend is always a different origin (§2.5), so the preflight response
+ * is as load-bearing as any response body — and while it sat in main.ts alone,
+ * no test could reach it. Helmet, Swagger UI and `listen()` stay in main.ts:
+ * those really are properties of a deployed server.
  */
 export const configureApp = (
   app: INestApplication,
-  options: { exposeInternalErrors: boolean },
+  options: {
+    exposeInternalErrors: boolean;
+    /** Exact origins. Empty disables CORS entirely (the spec generator). */
+    corsOrigins: readonly string[];
+  },
 ): void => {
   app.setGlobalPrefix('api', { exclude: ['health', 'health/ready'] });
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
@@ -73,4 +80,22 @@ export const configureApp = (
   );
 
   app.useGlobalFilters(new ProblemDetailsFilter(options.exposeInternalErrors));
+
+  if (options.corsOrigins.length > 0) {
+    /**
+     * `credentials: true` is required for the refresh cookie, and it is exactly
+     * why `origin` is an explicit allowlist and never `*`. The two are mutually
+     * exclusive per the CORS spec: a browser silently drops a credentialed
+     * response carrying a wildcard, so the mistake surfaces as "auth randomly
+     * stopped working" rather than as an error anyone can act on.
+     */
+    app.enableCors({
+      origin: [...options.corsOrigins],
+      credentials: true,
+      methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
+      exposedHeaders: ['X-Request-Id'],
+      maxAge: 86_400,
+    });
+  }
 };
