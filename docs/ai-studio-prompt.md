@@ -1,312 +1,427 @@
 # AI Studio build prompt
 
-The frontend is generated in Google AI Studio, not maintained in this repo
-(IMPLEMENTATION_PLAN.md §2.5). This file holds the prompt so the generation is
-reproducible and reviewable, like any other build input.
+The frontend is generated in Google AI Studio, not maintained here
+(IMPLEMENTATION_PLAN.md §2.5). This file holds the prompt so generation is
+reproducible and the decisions are reviewable, like any other build input.
 
-**Before pasting:** attach or paste `openapi.json` from the repository root. The
-prompt refers to it as the source of truth for request and response shapes; a
-prompt without it produces plausible-looking clients that call the wrong fields.
+**Before pasting:** attach `openapi.json` from the repository root. It is the
+authoritative contract — request and response shapes, status codes, every
+field name — and a CI contract test proves it matches the running server.
 
-**Regenerate this prompt** whenever an endpoint or capability is added — the
-"what exists today" section below is the part that goes stale, and a stale
-section is what makes the generator invent screens for routes that return 404.
+**Why this file keeps growing.** Section 9 is a list of bugs a previous
+generation actually shipped. Regeneration loses hand-fixes, so every fix has to
+live *here* or it gets rebuilt into the same defect. Do not trim it.
 
-Current as of: Phase 1 (auth, accounts, audit).
+Current as of: Phase 5 — auth, accounts, audit, tasks, documents, search
+(23 endpoints).
 
 ---
 
 ```
-Build a production-quality admin web application called SynapseOS.
+Build a production-quality web application called SynapseOS: an internal
+enterprise workspace platform for a single company.
 
-SynapseOS is an internal enterprise workspace platform for a single company.
-This build covers identity and account administration only — the workspace
-features (tasks, documents, meetings, search, AI assistant) are not built yet
-and their API endpoints do not exist. Do not invent them.
-
-I have attached openapi.json. It is the authoritative contract: every request
-body, response shape, field name, and status code must come from it. Do not
-guess field names.
+I have attached openapi.json. It is the authoritative contract. Every request
+body, response shape, field name and status code must come from it. Do not
+guess field names, and do not invent endpoints — if it is not in the spec, it
+does not exist.
 
 ================================================================
 TECH STACK
 ================================================================
-- React 18 + TypeScript, Vite
+- React 19 + TypeScript, Vite
 - React Router for routing
-- TanStack Query for all server state (no server data in useState)
-- Tailwind CSS for styling
-- react-hook-form + zod for form state and validation
+- TanStack Query for ALL server state (no server data in useState)
+- Tailwind CSS v4 for styling
+- react-hook-form + zod for forms
+- motion (framer-motion) for transitions — used with restraint, see §7
 - lucide-react for icons
-- No component library (no MUI, no Ant, no shadcn CLI). Build the ~10 primitives
-  this app needs by hand so the visual language is consistent and dependency-free.
+- cmdk for the command palette
+- No component library. Build the primitives by hand so the visual language is
+  consistent and there is no dependency fighting the design.
 
-The API runs at http://localhost:3000. Put it in VITE_API_BASE_URL and read it
-from there — never hardcode a URL in a component.
-
-================================================================
-AUTHENTICATION — read this section twice, it is the part most often got wrong
-================================================================
-The API uses a split-token scheme.
-
-1. ACCESS TOKEN: returned in the login/refresh response body. Send it as
-   `Authorization: Bearer <token>` on every request.
-   Hold it in MEMORY ONLY — a module-level variable or React context.
-   NEVER write it to localStorage, sessionStorage, or a cookie. This is a hard
-   requirement, not a preference: localStorage is readable by any script on the
-   page, which turns a minor XSS bug into stolen credentials.
-
-2. REFRESH TOKEN: an httpOnly cookie the server sets. JavaScript cannot read it
-   and must not try. The browser sends it automatically — but ONLY if every
-   fetch/axios call sets `credentials: 'include'`. Set this globally in the API
-   client. Forgetting it is the single most common failure: login appears to
-   work and every refresh silently 401s.
-
-3. SESSION RESTORE ON PAGE LOAD: because the access token lives in memory, a
-   refresh of the browser tab loses it. On app mount, call
-   POST /api/v1/auth/refresh once. If it succeeds, the user is logged in and you
-   have a fresh access token. If it 401s, show the login page. Render a full-page
-   loading state until this resolves — do NOT flash the login screen first.
-
-4. REFRESH ON 401: wrap the API client in a response interceptor. On a 401 from
-   any endpoint other than login/refresh:
-     a. call POST /api/v1/auth/refresh
-     b. if it succeeds, retry the original request once with the new token
-     c. if it fails, clear the in-memory token and redirect to login
-   Queue concurrent 401s so several parallel requests trigger exactly ONE
-   refresh call, then all retry. Refresh tokens are single-use and rotate — the
-   server treats a replayed one as a stolen token and revokes the entire
-   session family, logging the user out everywhere. A naive implementation that
-   fires five refreshes in parallel will log the user out.
-
-5. Never retry a 401 more than once. No infinite loops.
+API base URL from VITE_API_BASE_URL (default http://localhost:3000).
+Dev server on port 5173 — NOT 3000, which is the API.
 
 ================================================================
-FORCED PASSWORD ROTATION
+1. AUTHENTICATION — the section most often got wrong
 ================================================================
-New accounts are created with a temporary password. Their login response has
-`mustChangePassword: true`.
+Two credentials with different lifetimes:
 
-While that flag is true, EVERY endpoint except change-password and logout
-returns HTTP 412 with body code `auth.password_change_required`.
+  ACCESS TOKEN  — returned in the login/refresh body. Send as
+                  `Authorization: Bearer <token>`. Hold in MEMORY ONLY:
+                  a module variable or React context. NEVER localStorage or
+                  sessionStorage — anything a script can read, an XSS payload
+                  can read.
 
-Handle it in two places:
-- After login/refresh, if `mustChangePassword` is true, route to
-  /change-password and block navigation anywhere else. No sidebar, no other
-  routes reachable.
-- As a safety net, if any response returns code `auth.password_change_required`,
-  redirect to /change-password.
+  REFRESH TOKEN — an httpOnly cookie. JavaScript cannot read it; do not try.
+                  The browser sends it automatically, but ONLY if the request
+                  sets `credentials: 'include'`.
 
-Branch on the `code` field in the response body, not the HTTP status. `code` is
-the stable part of the contract.
+Set `credentials: 'include'` GLOBALLY on the HTTP client. Forgetting it is the
+most common failure: login appears to work and every refresh afterwards 401s.
+
+--- Session restore on page load ---
+The access token is in memory, so a reload loses it. The refresh cookie
+survives. On app mount, call POST /api/v1/auth/refresh once; success means
+logged in, 401 means show login. Render a full-page loader until it settles —
+do not flash the login screen first.
+
+*** THIS CALL MUST BE SINGLE-FLIGHT AT MODULE SCOPE. ***
+Store the promise in a module-level variable, NOT in a ref, NOT in state.
+React StrictMode mounts components twice in development. Two bootstrap
+refreshes racing on the same single-use cookie is read by the server as a
+stolen token: it revokes the entire session family, so the app logs the user
+out on every single page load and writes a security audit entry each time.
+A useRef guard does NOT help — StrictMode remounts, and the second mount gets
+a fresh ref.
+
+--- Refresh on 401 ---
+  request → 401 → refresh → retry the original request ONCE → on failure,
+  clear the token and go to /login
+
+Two rules:
+
+  (a) COLLAPSE CONCURRENT REFRESHES. If five requests 401 together they must
+      await ONE shared promise. Refresh tokens rotate and are single-use;
+      five parallel refreshes replay a consumed token and trigger the same
+      family-wide revocation.
+
+  (b) ONLY REFRESH ON CODES A REFRESH CAN FIX — `auth.invalid_token` and
+      `auth.missing_token`. Not every 401 means an expired token:
+      POST /auth/password returns 401 `identity.invalid_current_password`
+      when the user mistypes. Refreshing there re-sends the wrong password
+      and burns a refresh token for nothing.
+
+Never retry more than once.
+
+--- Forced password rotation ---
+New accounts get a temporary password; login returns
+`mustChangePassword: true`. While set, EVERY endpoint except change-password
+and logout returns 412 with code `auth.password_change_required`.
+
+Route to /change-password after login/refresh when the flag is set, and treat
+that code as a redirect signal anywhere it appears. Branch on `code`, never on
+the HTTP status.
+
+Password rules (NIST SP 800-63B — length over composition):
+  - 12–128 characters
+  - at least 5 distinct characters
+  - must not contain: password, passphrase, qwerty, letmein, welcome,
+    changeme, synapseos, 123456
+No uppercase/digit/symbol requirement. Say so in the UI or it reads as a bug.
 
 ================================================================
-AUTHORIZATION — do not model roles as a hierarchy
+2. AUTHORIZATION — capabilities, never role names
 ================================================================
-GET /api/v1/auth/me returns a `capabilities` string array. Drive ALL menu
-visibility, button rendering, and route guards from that array.
+GET /api/v1/auth/me returns a `capabilities` array. Drive ALL conditional UI
+from it.
 
-Do NOT write logic like `role === 'ADMIN' || role === 'HR'` or treat Admin as a
-superset of HR. In this system the two roles hold DISJOINT capability sets:
+  ADMIN     hr_account:manage, account_credential:reset,
+            org_settings:manage, audit_log:read
+  HR        employee_account:manage, account_credential:reset,
+            employee_workspace:read
+  EMPLOYEE  (none)
 
-  ADMIN: hr_account:manage, account_credential:reset, org_settings:manage,
-         audit_log:read
-  HR:    employee_account:manage, account_credential:reset,
-         employee_workspace:read
-  EMPLOYEE: (none)
+These sets are DISJOINT. Admin cannot read employee workspace data; HR cannot
+manage HR accounts. Any check like `role === 'ADMIN' || ...`, or any assumption
+that Admin is a superset of HR, renders buttons that 403.
 
-An Admin deliberately CANNOT read employee data, and an Admin cannot see the
-employee list. Any UI written as "Admin sees everything" is wrong and will show
-users buttons that 403.
+Concretely:
+  - The create-account role selector offers HR to an Admin and Employee to an
+    HR user. Never both. Never ADMIN — no endpoint creates one.
+  - An employee holds NO capabilities, so their nav is short. Design that
+    state deliberately; it is the most common user.
 
-Provide a `useCapability('some:capability')` hook and a `<RequireCapability>`
-route wrapper built on it. Hiding a control is a UX nicety only — the server
-enforces everything, so never rely on hidden UI for security.
+Tasks, documents and search are NOT capability-gated — they are personal
+workspace data and every user has their own. Gating them would lock employees
+out of their own work.
+
+Hiding a control is courtesy, not security. The server enforces everything.
 
 ================================================================
-ERROR HANDLING
+3. ERRORS
 ================================================================
-Every error is RFC 7807 problem+json:
+Every failure is RFC 7807 application/problem+json:
 
   { type, title, status, detail, code, instance, requestId }
 
-Build one `ApiError` class carrying all of these and one parser used by the API
-client. Show `detail` to the user. Show `requestId` in a small monospace line at
-the bottom of the error UI labelled "Reference" — it correlates to server logs
-and is what a user quotes in a bug report.
+Build one ApiError class and one parser. Show `detail`. Show `requestId` in a
+small monospace line labelled "Reference" — it appears in server logs and
+audit entries, and it is what makes a bug report traceable.
 
-Map these codes to specific handling:
-  auth.invalid_credentials        → inline error on the login form
-  auth.password_change_required   → redirect to /change-password
-  identity.email_taken            → field-level error on the email input
-  identity.password_too_short
-  identity.password_too_common
-  identity.password_too_uniform
-  identity.password_unchanged     → field-level error on the new-password input
-  identity.invalid_current_password → field-level error on current password
-  identity.self_lifecycle_change  → toast: an account cannot deactivate itself
-  identity.not_found              → toast: account not found
+Branch on `code`:
+  auth.invalid_credentials          → inline error on the login form
+  auth.password_change_required     → redirect to /change-password
+  auth.invalid_token/missing_token  → refresh, retry once
+  identity.invalid_current_password → field error; do NOT refresh
+  identity.email_taken              → field error on email
+  identity.password_*               → field error on new password
+  identity.self_lifecycle_change    → toast: cannot deactivate yourself
+  tasks.invalid_transition          → toast: that status change is not allowed
+  tasks.status_unchanged            → ignore silently, it is already that
+  documents.upload_missing          → toast: upload did not complete, retry
+  documents.already_uploaded        → ignore, it is already processing
+  documents.too_large /
+  documents.unsupported_type        → inline error on the upload control
+  *.not_found                       → toast, and refresh the list
 
-Everything else: a toast with `detail` and the reference id.
+A cross-user read returns 404, never 403 — deliberately, so the API cannot be
+used to discover what exists. Treat 404 as "not found", not "forbidden".
 
 ================================================================
-SCREENS
+4. SCREENS
 ================================================================
-Public:
-  /login
-    Email + password. On success, route by `mustChangePassword`: true →
-    /change-password, false → /dashboard.
-    One generic error message for any failed login — the API deliberately
-    returns the same response for a wrong password, an unknown address, and a
-    disabled account, and the UI must not undo that by guessing.
+PUBLIC
+  /login — email + password. ONE generic error for any failure; the API
+  returns the same response for wrong password, unknown address and disabled
+  account, and the UI must not undo that.
 
-Authenticated (all inside the app shell):
+AUTHENTICATED (inside the app shell)
+
   /change-password
-    Fields: current password, new password, confirm new password.
-    Current password is required even during a forced rotation.
-    Live-validating strength meter against the real policy:
-      - at least 12 characters, at most 128
-      - at least 5 distinct characters
-      - must not contain: password, passphrase, qwerty, letmein, welcome,
-        changeme, synapseos, 123456
-    Deliberately NO symbol/digit/uppercase requirement — this follows NIST
-    SP 800-63B, where length beats composition rules. Say so in a short helper
-    line, so it does not look like an oversight.
-    Explain before submit that this signs the user out of all other devices.
+    Current password required even during a forced rotation. Live strength
+    meter against the real rules above. Warn that it signs the user out of
+    all other devices.
 
   /dashboard
-    Landing page. Greeting, account status, and a card grid showing which
-    modules are available. Cards for Tasks, Documents, Meetings, Search and
-    Assistant are rendered DISABLED with a "Coming soon" badge and a tooltip
-    naming the phase. Do not link them anywhere. Do not fetch anything for them.
+    Greeting, then a live overview built from real data:
+      - Task summary from GET /tasks/summary — counts by status, as a compact
+        stat row. Clicking a count navigates to /tasks with that filter.
+      - Recent documents, with processing state visible.
+      - Overdue tasks, if any — this is the thing worth surfacing.
+    Modules with no API yet (Meetings, AI Assistant) appear as visibly
+    disabled cards with a "Phase 6"/"Phase 7" badge, dashed border and a
+    tooltip. They must not look broken; they must look deliberately pending.
 
-  /accounts   — requires hr_account:manage OR employee_account:manage
-    Data table of the accounts the current user manages. Columns: name, email,
-    role, status, created. Client-side search by name/email, filter by status.
-    Status as a coloured pill: PENDING amber, ACTIVE green, DEACTIVATED grey.
-    Row actions, each gated on capability:
-      - Deactivate (confirm dialog; warn that it ends all their sessions
-        immediately). Hide on the current user's own row — the API returns 412.
-      - Activate (only when DEACTIVATED)
-      - Reset password (confirm dialog; warn it signs that user out everywhere)
-    "New account" button opens a modal: email, display name, role.
-    The role select must offer only the roles the caller can create — HR for an
-    Admin, Employee for an HR user. Never offer ADMIN; there is no API for it.
+  /tasks
+    List with search, status filter, sort. Inline checkbox to complete/reopen.
+    Create and edit in one modal. Status moves and delete via a row menu.
+    Priority and overdue as badges. See §5 for the interactions that matter.
 
-  Temporary-password result dialog (shared by create and reset)
-    The API returns the temporary password EXACTLY ONCE and stores only a hash.
-    Make this unmissable:
-      - large monospace text, generous letter spacing
-      - a copy button with copied-confirmation
-      - the expiry as an absolute time and a relative one ("in 3 days")
-      - a warning that it cannot be retrieved again and must be delivered out
-        of band, never pasted into chat
-      - the dialog cannot be dismissed by clicking the backdrop or pressing
-        Escape — only by an explicit "I've saved this" button
+  /documents
+    Upload, list, detail. This is the most interesting screen — see §5.
 
-  /audit   — requires audit_log:read
-    Reverse-chronological table of audit entries. Columns: when (relative, with
-    absolute on hover), action, actor, subject, justification.
-    Actions rendered as labelled badges, with WORKSPACE_ELEVATED_ACCESS
-    visually distinct — it is the entry that means one person read another
-    person's data.
-    Filters: by actor, by subject. Cursor pagination via the `before` query
-    parameter using the last row's occurredAt. "Load more" button, not infinite
-    scroll.
-    A short explanatory panel at the top: this log is append-only and cannot be
-    edited or deleted.
+  /search
+    Unified search across tasks and documents. See §5.
+
+  /accounts — requires hr_account:manage OR employee_account:manage
+    Table of the accounts you manage: name, email, role, status, created.
+    Row actions gated on capability: deactivate (confirm; warn it ends their
+    sessions immediately), activate, reset password. Hide deactivate on your
+    own row — the API returns 412.
+    "New account" modal; role selector per §2.
+
+  Temporary-password dialog (shared by create and reset)
+    The API returns it EXACTLY ONCE and stores only a hash. Make that
+    unmissable: large monospace, generous letter spacing, copy button with
+    confirmation, expiry shown absolutely and relatively, a warning to deliver
+    it out of band. NOT dismissible by backdrop click or Escape — only by an
+    explicit "I've saved this".
+
+  /audit — requires audit_log:read
+    Reverse-chronological table. Actions as labelled badges, with
+    WORKSPACE_ELEVATED_ACCESS visually distinct — it means one person read
+    another person's data. Filter by actor and subject. Cursor pagination via
+    `before`, "Load more", not infinite scroll. A short panel stating the log
+    is append-only and cannot be edited.
 
   /profile
-    The current user's details from /auth/me, their capability list rendered as
-    readable labels, a link to change password, and "Sign out of all devices"
-    (logout with everywhere: true).
+    Details from /auth/me, capabilities as readable labels, change password,
+    and "Sign out of all devices".
 
 ================================================================
-APP SHELL
+5. THE INTERACTIONS THAT MAKE THIS FEEL BUILT, NOT GENERATED
 ================================================================
-- Fixed left sidebar: wordmark, primary nav, user menu pinned at the bottom
-  showing display name, email, and role.
-- Nav items filtered by capability. An employee has none, so they see only
-  Dashboard and Profile — design for that case, it must not look broken or
-  empty. Give it a purposeful empty state.
-- Sidebar collapses to icons on tablet, becomes a slide-over drawer on mobile.
-- Top bar: current page title on the left, actions on the right.
-- Skip-to-content link for keyboard users.
+These are the difference between a CRUD form and a product. Implement them
+properly rather than approximating.
+
+--- COMMAND PALETTE (⌘K / Ctrl+K) ---
+Global, available on every authenticated screen. This is the flagship
+interaction and it showcases the hybrid search the backend does.
+  - Debounced 250ms, hits GET /search?q=
+  - Results grouped by type with an icon each; Enter navigates
+  - Renders the API's `snippet`, which contains <mark> around matched terms.
+    RENDER THE HIGHLIGHT, but sanitise: allow <mark> only, escape everything
+    else. Never dangerouslySetInnerHTML on raw API text.
+  - Show a small "keyword + semantic" indicator when a hit's `matchedBy` has
+    both — that means both retrievers agreed, which is the strongest signal.
+  - When `semanticEnabled` is false, say "keyword only" quietly in the footer.
+    It changes what "no results" means.
+  - Also offers static actions: New task, Upload document, Go to Accounts.
+  - Arrow keys navigate, Escape closes, focus returns to where it was.
+
+--- DOCUMENT UPLOAD (the three-step dance) ---
+The API never receives the file. Follow this exactly:
+  1. POST /documents/upload-url  { filename, mimeType, sizeBytes }
+     → { documentId, uploadUrl, expiresAt }
+  2. PUT the file to `uploadUrl` DIRECTLY.
+     Headers: Content-Type and Content-Length matching what you declared.
+     NO Authorization header — the signature is the authorization.
+     Use XMLHttpRequest, not fetch, so you get upload progress events.
+  3. POST /documents/{id}/confirm
+
+  UI: drag-and-drop zone with a hover state, plus a file picker fallback.
+  Per-file progress bar during step 2. Validate type and size client-side
+  BEFORE step 1 (accepted: PDF, DOCX, TXT, MD; max 50 MB) so the user gets an
+  instant answer, but treat the server's rejection as authoritative.
+
+--- LIVE PROCESSING STATUS ---
+After confirm, the document moves AWAITING_UPLOAD → EXTRACTING → SUMMARISING
+→ READY, or to FAILED_EXTRACTION / FAILED_SUMMARY.
+  - Poll GET /documents/{id} every 2s while `isProcessing` is true. STOP
+    polling when it is false. Do not poll forever, and do not poll documents
+    that are already READY.
+  - Show the stage as a labelled progress indicator, not a generic spinner —
+    "Extracting text…" then "Summarising…" is far more reassuring.
+  - On failure show `failureReason` verbatim (it is written to be shown) and
+    offer a Retry button → POST /documents/{id}/retry.
+  - When READY, animate the summary and key points in.
+
+--- DOCUMENT DETAIL ---
+Filename, size, upload date, word count. The summary as prose, key points as
+a list. A Download button → GET /documents/{id}/download-url, then navigate to
+the returned URL. Treat that URL as a credential: do not log it, do not put it
+in the address bar history, do not render it as visible text.
+
+--- SEARCH PAGE ---
+Fuller version of the palette. Type filter as segmented control
+(All / Tasks / Documents), result count, highlighted snippets, and an empty
+state that distinguishes "no matches" from "nothing indexed yet".
+
+--- OPTIMISTIC UPDATES ---
+Completing a task should feel instant. Use TanStack Query's optimistic update
+with rollback on error — update the cache, fire the mutation, revert and toast
+if it fails. Apply to: task complete/reopen, task status changes.
+Do NOT apply to deletes or anything creating a temporary password.
+
+--- ELSEWHERE ---
+  - Every destructive action confirms, and the dialog states the consequence
+    in plain language ("Hema Rao will be signed out immediately").
+  - Every request-triggering button shows a loading state and disables while
+    in flight.
+  - Keyboard: ⌘K palette, / focuses search, Escape closes any overlay.
+  - Toasts for background outcomes; inline errors for form problems. Never a
+    toast for something the user is looking at.
 
 ================================================================
-VISUAL DESIGN — restrained, dense, professional
+6. STATES — build all four for every data view
 ================================================================
-Aim for the feel of Linear or Vercel's dashboard: calm, high information
-density, generous whitespace, almost no colour. This is an internal tool people
-use all day, not a marketing site. Avoid gradients, glassmorphism, drop shadows
-on everything, decorative illustration, and emoji.
-
-- Typography: Inter (or the system UI stack). One weight scale: 400 body,
-  500 emphasis, 600 headings. Base 14px, tabular numerals in tables.
-- Colour: a neutral grey ramp for 95% of the interface. ONE accent hue used only
-  for primary actions and focus rings. Semantic colours reserved for state:
-  green active, amber pending, red destructive, grey inactive.
-- Spacing: a 4px scale. Be consistent — inconsistent spacing is what makes an
-  interface look amateur more than any other single thing.
-- Borders over shadows for separation. 6px radius everywhere, applied uniformly.
-- Full light AND dark theme via CSS custom properties and a `dark` class on
-  <html>. Respect prefers-color-scheme, with a manual toggle that persists in
-  localStorage. Every colour must be a token; no hardcoded hex in components.
-
-Primitives to build: Button (primary/secondary/ghost/destructive, with a
-loading state), Input, Select, Checkbox, Label, FormField (label + control +
-error + hint), Modal, ConfirmDialog, Toast, Badge, Table, Card, Skeleton,
-EmptyState, Spinner, Tooltip, DropdownMenu.
+Loading  skeletons matching the real layout, no layout shift on arrival.
+Empty    explain, and offer the primary action where one exists. Distinguish
+         "nothing here yet" from "nothing matches your filters".
+Error    what failed, a Retry button, and the request reference id.
+Success  the normal view.
 
 ================================================================
-STATES — build all four for every data view
+7. VISUAL DESIGN
 ================================================================
-Loading: skeleton rows matching the real layout. No spinners for table content,
-and no layout shift when data arrives.
-Empty: an explanatory sentence and, where it applies, the primary action.
-Error: what failed, a retry button, and the request reference id.
-Success: the normal view.
+Aim for Linear or Vercel's dashboard: calm, dense, generous whitespace, almost
+no colour. This is an internal tool people use all day, not a landing page.
+No gradients, no glassmorphism, no shadows on everything, no decorative
+illustration, no emoji.
 
-Every button that triggers a request shows a loading state and is disabled while
-in flight. Destructive actions always confirm first, and the confirm dialog
-states the consequence in plain language ("Hema Rao will be signed out
-immediately and will not be able to log in").
+  Typography  Inter or the system UI stack. 400 body, 500 emphasis,
+              600 headings. Base 14px. Tabular numerals in tables.
+  Colour      A neutral grey ramp for 95% of the interface. ONE accent hue,
+              used only for primary actions and focus rings. Semantic colour
+              reserved for state: green active, amber pending, red
+              destructive, grey inactive.
+  Spacing     A 4px scale, applied consistently. Inconsistent spacing is what
+              makes an interface look amateur more than anything else.
+  Separation  Borders, not shadows. 6px radius, uniformly.
+  Motion      Short and functional: 150–200ms, ease-out. Animate entrances and
+              layout changes, never anything the user is waiting on. If it
+              draws attention to itself, remove it. Respect
+              prefers-reduced-motion.
+
+Full light AND dark theme, with a toggle that persists.
+
+*** TAILWIND v4 TOKEN RULES — GET THIS WRONG AND NOTHING IS STYLED ***
+In Tailwind v4, a token declared as `--color-x` inside `@theme` is what
+generates `bg-x`, `text-x`, `border-x`, `ring-x`. A CSS variable declared
+anywhere else generates NOTHING, and the class is dropped silently — no build
+error, no console warning, just missing style.
+
+  - EVERY colour a component uses must be declared in `@theme` as `--color-*`.
+  - Reference it WITHOUT the `color-` prefix: `--color-accent` → `bg-accent`.
+    Writing `bg-color-accent` produces nothing.
+  - For per-theme values, point the theme token at a second variable:
+      @theme { --color-bg-card: var(--bg-card); }
+      :root { --bg-card: #fff; }  .dark { --bg-card: #111827; }
+  - Class-based dark mode needs an explicit variant, or `dark:` utilities
+    follow the OS while your variables follow the toggle:
+      @custom-variant dark (&:where(.dark, .dark *));
+  - Check contrast in BOTH themes. Muted grey that passes on white often
+    fails AA on a card.
 
 ================================================================
-ACCESSIBILITY — required, not optional
-================================================================
-- Every interactive element reachable and operable by keyboard.
-- Visible focus ring on everything focusable. Never remove outlines without a
-  replacement.
-- Modals trap focus, close on Escape, and restore focus to their trigger.
-- Form errors tied to inputs with aria-describedby and announced via a live
-  region.
-- Toasts in an aria-live="polite" region.
-- Icon-only buttons carry aria-label.
-- Colour is never the sole carrier of meaning — status pills have text too.
-- WCAG AA contrast in both themes.
-
-================================================================
-PROJECT STRUCTURE
+8. PROJECT STRUCTURE
 ================================================================
 src/
-  api/          client.ts (fetch wrapper, interceptors, refresh queue),
-                endpoints/ (one file per tag), types.ts (from openapi.json)
-  auth/         AuthProvider, useAuth, useCapability, RequireAuth,
-                RequireCapability
-  components/   ui/ (primitives), layout/ (AppShell, Sidebar, TopBar)
-  features/     accounts/, audit/, profile/, dashboard/
-  lib/          formatting (dates, relative time), cn() class helper
+  api/        client.ts (fetch wrapper, single-flight refresh, interceptors),
+              endpoints/ (one per tag), types.ts (derived from openapi.json)
+  auth/       AuthProvider, useAuth, useCapability, RequireAuth,
+              RequireCapability
+  components/ ui/ (primitives), layout/ (AppShell, Sidebar, TopBar),
+              CommandPalette
+  features/   tasks/, documents/, search/, accounts/, audit/, profile/,
+              dashboard/
+  lib/        formatting (dates, relative time, file sizes), cn()
   routes/
 
-Rules: no `any`. Strict TypeScript. Types derived from openapi.json, not
-hand-written from memory. No business logic in components — put it in hooks.
-Every file under ~200 lines.
+Strict TypeScript, no `any`. Types derived from openapi.json, not written from
+memory. No business logic in components — put it in hooks. Files under ~200
+lines.
 
 ================================================================
-DELIVER
+9. BUGS A PREVIOUS GENERATION SHIPPED — do not repeat these
 ================================================================
-A complete, runnable Vite project: package.json, tsconfig, tailwind config,
+Each of these was silent: no error, no warning, just wrong.
+
+ 1. Bootstrap refresh guarded with useRef instead of a module-level promise.
+    StrictMode double-mount → server saw token reuse → logged out every load.
+ 2. Concurrent 401s each firing their own refresh. Same outcome.
+ 3. Refresh-and-retry on every 401, including wrong-password. Re-sent the bad
+    password and burned a refresh token.
+ 4. A Badge component that destructured `children` out of props and then
+    rendered a SELF-CLOSING span. Every badge in the app was empty — blank
+    status columns, invisible "Coming soon" markers. If you destructure
+    `children`, you must render it explicitly.
+ 5. Dropdown menus positioned `absolute` inside a table wrapped in
+    `overflow-auto`. An ancestor with non-visible overflow CLIPS absolutely
+    positioned descendants, and z-index does not help. Every row action was
+    invisible and unreachable. Portal menus and popovers to document.body
+    with fixed positioning.
+ 6. A Modal that returned `null` while open, removing a `<dialog>` from the
+    DOM instead of calling close(). That can leave the document inert and the
+    whole page unclickable. Keep the dialog mounted; use showModal()/close().
+ 7. Colour classes referencing variables not declared in `@theme`. See §7.
+    The primary button had no background — white text on white.
+ 8. `?status=TODO` sent as a single value failing an array validator. Express
+    yields a string for one value and an array for several; normalise both.
+
+================================================================
+10. ACCESSIBILITY — required
+================================================================
+  - Everything interactive reachable and operable by keyboard.
+  - Visible focus ring on everything focusable; never remove an outline
+    without replacing it.
+  - Modals and the palette trap focus, close on Escape, restore focus to the
+    trigger.
+  - Form errors tied to inputs via aria-describedby, announced in a live
+    region.
+  - Toasts in aria-live="polite".
+  - Icon-only buttons carry aria-label.
+  - Colour is never the only carrier of meaning — status pills have text.
+  - Disabled cards use aria-disabled, not just dimming.
+  - WCAG AA contrast in both themes.
+
+================================================================
+11. DELIVER
+================================================================
+A complete runnable Vite project: package.json, tsconfig, tailwind config,
 .env.example with VITE_API_BASE_URL, and a README covering setup and the auth
-model. It must run with `npm install && npm run dev` and successfully log in
-against the API at http://localhost:3000.
+model. `npm install && npm run dev` must start on port 5173 and log in
+successfully against the API at http://localhost:3000.
 ```
