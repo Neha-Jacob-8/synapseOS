@@ -15,7 +15,7 @@ Architecture and SOLID.
 
 ## Status
 
-**Phase 1 complete.** Login, account lifecycle, and the authorization
+**Phase 3 complete.** Login, account lifecycle, and the authorization
 primitives every later module depends on. Workspace CONTENT (tasks, documents,
 meetings) starts in Phase 3 — `WorkspaceScope` exists and is enforced, but so
 far it guards no product endpoint.
@@ -25,7 +25,7 @@ far it guards no product endpoint.
 | 0 | Foundation: monorepo, infra, kernel, CI | ✅ |
 | 1 | Identity & access, `WorkspaceScope` | ✅ |
 | 2 | API contract & frontend integration | ⬜ |
-| 3 | Tasks (reference module) | ⬜ |
+| 3 | Tasks (reference module) | ✅ |
 | 4 | Async infrastructure & documents | ⬜ |
 | 5 | Hybrid search | ⬜ |
 | 6 | Meetings | ⬜ |

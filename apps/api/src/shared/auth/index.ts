@@ -13,6 +13,7 @@
  */
 
 export * from './auth.decorators';
+export * from './workspace-scoped-query.dto';
 export * from './authenticated.guard';
 export * from './capability.guard';
 export * from './password-rotation.guard';

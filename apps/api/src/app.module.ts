@@ -5,6 +5,7 @@ import { PersistenceModule } from './shared/persistence/persistence.module';
 import { RequestContextModule } from './shared/request-context/request-context.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { HealthModule } from './modules/health/health.module';
+import { TasksModule } from './modules/tasks/tasks.module';
 import { IdentityModule } from './modules/identity/identity.module';
 
 /**
@@ -30,7 +31,7 @@ import { IdentityModule } from './modules/identity/identity.module';
     AuditModule,
     IdentityModule,
     HealthModule,
-    // Phase 3: TasksModule
+    TasksModule,
     // Phase 4: DocumentsModule
     // Phase 5: SearchModule
     // Phase 6: MeetingsModule

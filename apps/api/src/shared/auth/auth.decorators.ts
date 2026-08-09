@@ -37,8 +37,12 @@ export const AllowDuringPasswordRotation = (): MethodDecorator & ClassDecorator 
  * The guard reads the optional `subjectUserId` query parameter; absent, the
  * subject is the caller. There is deliberately no way for a handler to build a
  * scope itself.
+ *
+ * Applied at CLASS level when every route on a controller reads workspace
+ * content — opting each handler in individually means one forgotten decorator
+ * is one unguarded endpoint.
  */
-export const RequiresWorkspaceScope = (): MethodDecorator =>
+export const RequiresWorkspaceScope = (): MethodDecorator & ClassDecorator =>
   SetMetadata(REQUIRES_WORKSPACE_SCOPE, true);
 
 /** The authenticated caller. Present on every non-`@Public()` handler. */

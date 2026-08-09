@@ -113,6 +113,8 @@ model Identity {
   auditEntriesAsActor   AuditEntry[] @relation("AuditActor")
   auditEntriesAsSubject AuditEntry[] @relation("AuditSubject")
 
+  tasks Task[]
+
   /// `SubjectDirectory.activeRoleOf` runs on every elevated authorization —
   /// i.e. on the hot path of HR requests — and filters on exactly this pair.
   @@index([status, role])
@@ -236,4 +238,67 @@ model AuditEntry {
   @@index([actorUserId, occurredAt])
   @@index([action, occurredAt])
   @@map("audit_entries")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Tasks (Phase 3) — the reference module
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+  CANCELLED
+
+  @@map("task_status")
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+
+  @@map("task_priority")
+}
+
+/// A unit of work owned by exactly one employee.
+///
+/// `ownerId` is denormalised here rather than reached through a join
+/// (§1.3 invariant 4). Every scoped read filters on it, so it must be a single
+/// indexed predicate — a join walk would put the security-critical filter one
+/// step further from the query that depends on it, and one refactor away from
+/// being dropped.
+model Task {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  /// Immutable after creation except through the explicit `reassign()` domain
+  /// operation (§1.3 invariant 1). There is deliberately no generic
+  /// "update owner" path.
+  ownerId String   @map("owner_id") @db.Uuid
+  owner   Identity @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  title       String  @db.VarChar(200)
+  description String? @db.Text
+
+  status   TaskStatus   @default(TODO)
+  priority TaskPriority @default(MEDIUM)
+
+  dueAt       DateTime? @map("due_at") @db.Timestamptz(3)
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+
+  /// Set when the task was accepted from a meeting action item (Phase 6).
+  /// Nullable in THIS direction on purpose (§1.3 invariant 3): deleting a task
+  /// must never delete or orphan the action item it came from. Meeting history
+  /// is an audit record and does not shrink when downstream work is cleaned up.
+  createdFromActionItemId String? @map("created_from_action_item_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  /// The shape of every scoped list query: one owner, filtered by status,
+  /// ordered by due date.
+  @@index([ownerId, status, dueAt])
+  @@index([ownerId, createdAt])
+  @@map("tasks")
 }

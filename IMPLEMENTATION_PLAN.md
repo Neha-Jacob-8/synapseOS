@@ -1045,7 +1045,7 @@ a stale committed spec fails the build.
 
 ---
 
-### Phase 3 — Tasks (the reference module)
+### Phase 3 — Tasks (the reference module) ✅ SHIPPED
 **Goal:** The first complete vertical slice. This module is the template every
 later module copies, so it gets more review attention than its complexity warrants.
 **Size:** M
@@ -1058,6 +1058,12 @@ later module copies, so it gets more review attention than its complexity warran
 - **`docs/architecture/reference-module.md`** written from this module — the layering guide the team follows thereafter
 
 **Exit:** Use cases unit-tested with in-memory fakes (no DB); repository integration-tested against real Postgres via Testcontainers; an employee provably cannot read or mutate another employee's task.
+
+**Met.** 14 unit tests with a scope-enforcing in-memory fake, 19 integration
+tests through the full guard chain. The DB suite runs against the Postgres
+already in `docker-compose`, not Testcontainers — the container is up for
+development anyway, and CI provides one as a service, so a second container
+runtime buys nothing. Swap it in if the suite ever needs isolated fixtures.
 
 ---
 
