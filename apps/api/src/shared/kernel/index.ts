@@ -16,6 +16,7 @@ export * from './result';
 export * from './identifiers';
 export * from './domain-event';
 export * from './clock';
+export * from './file-storage';
 export * from './id-generator';
 export * from './errors';
 export * from './authority';

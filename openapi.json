@@ -972,6 +972,333 @@
           "tasks"
         ]
       }
+    },
+    "/api/v1/documents/upload-url": {
+      "post": {
+        "description": "Creates the record in AWAITING_UPLOAD and returns a short-lived presigned PUT URL. Content-Type and Content-Length are signed in, so the upload must match what was declared here.",
+        "operationId": "Documents_upload",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestUploadDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadTicketResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unsupported type, or the file exceeds the size limit."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Step 1 — reserve a document and get an upload URL",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{documentId}/confirm": {
+      "post": {
+        "description": "Verifies with the storage layer that the object exists and matches the declared size, then queues extraction. Poll the document until `isProcessing` is false.",
+        "operationId": "Documents_confirm",
+        "parameters": [
+          {
+            "name": "documentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No file was uploaded, or it was already confirmed."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Step 2 — confirm the upload and start processing",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/api/v1/documents": {
+      "get": {
+        "operationId": "Documents_list",
+        "parameters": [
+          {
+            "name": "subjectUserId",
+            "required": false,
+            "in": "query",
+            "description": "Whose workspace to read. Defaults to the caller. Only HR may name another user, only for an active employee, and every such read is audited.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "justification",
+            "required": false,
+            "in": "query",
+            "description": "Reason for elevated access, stored on the audit entry. Ignored when reading your own workspace.",
+            "schema": {
+              "maxLength": 1000,
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "AWAITING_UPLOAD",
+                  "EXTRACTING",
+                  "SUMMARISING",
+                  "READY",
+                  "FAILED_EXTRACTION",
+                  "FAILED_SUMMARY"
+                ]
+              }
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Keyword match on filename and summary.",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25,
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 0,
+              "default": 0,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentPageResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "List documents",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{documentId}": {
+      "get": {
+        "operationId": "Documents_get",
+        "parameters": [
+          {
+            "name": "documentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such document in this workspace."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Fetch one document, including its summary once ready",
+        "tags": [
+          "documents"
+        ]
+      },
+      "delete": {
+        "operationId": "Documents_remove",
+        "parameters": [
+          {
+            "name": "documentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Delete a document and its stored file",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{documentId}/download-url": {
+      "get": {
+        "description": "The scope check happens here, before the URL exists. Once issued the URL is itself the credential for that object, so it is short-lived and must not be logged or shared.",
+        "operationId": "Documents_download",
+        "parameters": [
+          {
+            "name": "documentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadUrlResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Get a short-lived download URL",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{documentId}/retry": {
+      "post": {
+        "description": "Resumes from the last durable point: a failed summary re-runs summarisation only, keeping the extracted text.",
+        "operationId": "Documents_retry",
+        "parameters": [
+          {
+            "name": "documentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The document has not failed."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Re-run the failed stage",
+        "tags": [
+          "documents"
+        ]
+      }
     }
   },
   "info": {
@@ -1490,6 +1817,185 @@
         },
         "required": [
           "status"
+        ]
+      },
+      "RequestUploadDto": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400,
+            "example": "q3-handover.pdf"
+          },
+          "mimeType": {
+            "type": "string",
+            "enum": [
+              "application/pdf",
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+              "text/plain",
+              "text/markdown"
+            ],
+            "description": "Declared type. The server re-derives the real type by sniffing the bytes during extraction and fails the document if they disagree — this value only shapes the presigned URL."
+          },
+          "sizeBytes": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 52428800,
+            "description": "Exact byte length. Signed into the upload URL, so the upload is rejected if it differs."
+          }
+        },
+        "required": [
+          "filename",
+          "mimeType",
+          "sizeBytes"
+        ]
+      },
+      "UploadTicketResponse": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "uploadUrl": {
+            "type": "string",
+            "description": "PUT the file here directly, with the same Content-Type and Content-Length. Do not send an Authorization header — the signature is the authorization."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "documentId",
+          "uploadUrl",
+          "expiresAt"
+        ]
+      },
+      "DocumentResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ownerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "AWAITING_UPLOAD",
+              "EXTRACTING",
+              "SUMMARISING",
+              "READY",
+              "FAILED_EXTRACTION",
+              "FAILED_SUMMARY"
+            ],
+            "description": "Ingestion stage. AWAITING_UPLOAD until the bytes arrive, then EXTRACTING → SUMMARISING → READY. Poll while `isProcessing` is true."
+          },
+          "isProcessing": {
+            "type": "boolean",
+            "description": "The pipeline still owes this document work."
+          },
+          "failureReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "Why the last stage failed, in language safe to show the user."
+          },
+          "summary": {
+            "type": "string",
+            "nullable": true
+          },
+          "keyPoints": {
+            "nullable": true,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "wordCount": {
+            "type": "number",
+            "nullable": true
+          },
+          "uploadedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "readyAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "ownerId",
+          "filename",
+          "mimeType",
+          "sizeBytes",
+          "status",
+          "isProcessing",
+          "failureReason",
+          "summary",
+          "keyPoints",
+          "wordCount",
+          "uploadedAt",
+          "readyAt"
+        ]
+      },
+      "DocumentPageResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocumentResponse"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "offset": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ]
+      },
+      "DownloadUrlResponse": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Short-lived. Treat as a credential; do not log it."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "url",
+          "expiresAt"
         ]
       }
     }

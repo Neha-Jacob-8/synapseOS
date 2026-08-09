@@ -31,7 +31,7 @@ describe('Phase 3 — Tasks', () => {
   });
 
   afterAll(async () => {
-    await harness.stop();
+    await harness?.stop();
   });
 
   let admin: Session;

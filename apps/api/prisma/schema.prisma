@@ -113,7 +113,8 @@ model Identity {
   auditEntriesAsActor   AuditEntry[] @relation("AuditActor")
   auditEntriesAsSubject AuditEntry[] @relation("AuditSubject")
 
-  tasks Task[]
+  tasks     Task[]
+  documents Document[]
 
   /// `SubjectDirectory.activeRoleOf` runs on every elevated authorization —
   /// i.e. on the hot path of HR requests — and filters on exactly this pair.
@@ -301,4 +302,69 @@ model Task {
   @@index([ownerId, status, dueAt])
   @@index([ownerId, createdAt])
   @@map("tasks")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Documents (Phase 4)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Ingestion is staged, and the status IS the stage (§3.2).
+///
+/// Separate states per failure mode because the retries differ: re-extracting a
+/// 50-page PDF is expensive, re-running a summary is one cheap API call. A
+/// single FAILED status would force the costly path for both.
+enum DocumentStatus {
+  /// Row exists, bytes have not arrived yet. Uploads go straight to object
+  /// storage via a presigned URL, so there is a window where the record is
+  /// real and the file is not.
+  AWAITING_UPLOAD
+  EXTRACTING
+  SUMMARISING
+  READY
+  FAILED_EXTRACTION
+  FAILED_SUMMARY
+
+  @@map("document_status")
+}
+
+model Document {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  /// Denormalised, like Task.ownerId (§1.3 invariant 4): every scoped read
+  /// filters on it, so it must be one indexed predicate rather than a join.
+  ownerId String   @map("owner_id") @db.Uuid
+  owner   Identity @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  filename  String @db.VarChar(400)
+  /// The type the SERVER determined by sniffing the bytes — never the
+  /// browser-supplied Content-Type, and never inferred from the extension.
+  mimeType  String @map("mime_type") @db.VarChar(160)
+  sizeBytes Int    @map("size_bytes")
+
+  /// Key in object storage. The bytes never live in Postgres.
+  storageKey  String  @unique @map("storage_key") @db.VarChar(512)
+  /// SHA-256 of the content, for duplicate detection and integrity checks.
+  contentHash String? @map("content_hash") @db.Char(64)
+
+  status        DocumentStatus @default(AWAITING_UPLOAD)
+  failureReason String?        @map("failure_reason") @db.Text
+
+  /// Populated by the EXTRACT stage. Held in the row rather than re-extracted
+  /// on demand: Phase 5 indexes this text, and re-parsing a PDF per search
+  /// query is not a thing anyone should build.
+  extractedText String? @map("extracted_text") @db.Text
+  /// Null until extraction runs; 0 is a legitimate value for an empty scan.
+  wordCount     Int?    @map("word_count")
+
+  /// Populated by the SUMMARISE stage.
+  summary   String? @map("summary") @db.Text
+  keyPoints Json?   @map("key_points")
+
+  uploadedAt DateTime  @default(now()) @map("uploaded_at") @db.Timestamptz(3)
+  readyAt    DateTime? @map("ready_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([ownerId, status, uploadedAt])
+  @@index([ownerId, uploadedAt])
+  @@map("documents")
 }

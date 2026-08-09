@@ -22,7 +22,7 @@ describe('outbox relay', () => {
   });
 
   afterAll(async () => {
-    await harness.stop();
+    await harness?.stop();
   });
 
   beforeEach(async () => {

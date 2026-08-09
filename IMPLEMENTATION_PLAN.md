@@ -1067,7 +1067,7 @@ runtime buys nothing. Swap it in if the suite ever needs isolated fixtures.
 
 ---
 
-### Phase 4 — Async Infrastructure & Documents
+### Phase 4 — Async Infrastructure & Documents ✅ SHIPPED
 **Goal:** Job pipeline plus the first feature that uses it.
 **Size:** L
 
@@ -1080,6 +1080,16 @@ runtime buys nothing. Swap it in if the suite ever needs isolated fixtures.
 - `DocumentIngested` event; document list/detail/upload UI with processing status
 
 **Exit:** Upload a 50-page PDF → background extraction and summarization complete → summary visible in UI. Killing the worker mid-job and restarting resumes correctly without duplicate side effects.
+
+**API met; UI pending.** 77 integration tests, including a real MinIO round
+trip through presigned upload and download. Idempotency is covered by test
+rather than by inspection: the outbox suite replays the crash window
+(published, died before marking) and asserts one job rather than two, and each
+stage no-ops when the document is not in its own status. The document list/
+detail/upload screens are the remaining piece, alongside the tasks UI pattern.
+
+**Not built:** the optional AV scan hook. Noted rather than silently dropped —
+worth adding before this handles anything from outside the company.
 
 ---
 

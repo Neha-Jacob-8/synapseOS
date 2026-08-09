@@ -4,8 +4,10 @@ import { LoggingModule } from './shared/logging/logging.module';
 import { PersistenceModule } from './shared/persistence/persistence.module';
 import { RequestContextModule } from './shared/request-context/request-context.module';
 import { JobsModule } from './shared/jobs/jobs.module';
+import { StorageModule } from './shared/storage/storage.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { HealthModule } from './modules/health/health.module';
+import { DocumentsModule } from './modules/documents/documents.module';
 import { OutboxModule } from './modules/outbox/outbox.module';
 import { TasksModule } from './modules/tasks/tasks.module';
 import { IdentityModule } from './modules/identity/identity.module';
@@ -26,6 +28,7 @@ import { IdentityModule } from './modules/identity/identity.module';
     PersistenceModule,
     RequestContextModule,
     JobsModule,
+    StorageModule,
 
     // Feature modules.
     // AuditModule precedes IdentityModule: identity's use cases resolve
@@ -35,12 +38,12 @@ import { IdentityModule } from './modules/identity/identity.module';
     IdentityModule,
     HealthModule,
     TasksModule,
+    DocumentsModule,
 
     // Drains outbox_events into BullMQ. Feature modules do not import it —
     // they record events, the repository writes them in the domain
     // transaction, and this publishes them (§3.2).
     OutboxModule,
-    // Phase 4: DocumentsModule
     // Phase 5: SearchModule
     // Phase 6: MeetingsModule
     // Phase 7: assistant sub-agents
