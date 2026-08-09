@@ -8,7 +8,14 @@ import {
   TemporaryCredentialResponse,
   AccountResponse,
   AuditEntryResponse,
-  ActorResponse
+  ActorResponse,
+  CreateTaskDto,
+  ListTasksQuery,
+  TaskPageResponse,
+  TaskResponse,
+  TaskStatus,
+  TaskSummaryResponse,
+  UpdateTaskDto
 } from './types';
 
 export const authApi = {
@@ -37,4 +44,53 @@ export const auditApi = {
     const query = searchParams.toString() ? `?${searchParams.toString()}` : '';
     return apiFetch<AuditEntryResponse[]>(`/api/v1/audit${query}`, { method: 'GET' });
   }
+};
+
+export const tasksApi = {
+  list: (query: ListTasksQuery = {}) => {
+    const params = new URLSearchParams();
+    // Arrays repeat the key — `?status=TODO&status=IN_PROGRESS` — which is what
+    // the API's DTO expects.
+    for (const value of query.status ?? []) params.append('status', value);
+    for (const value of query.priority ?? []) params.append('priority', value);
+    if (query.overdueOnly === true) params.set('overdueOnly', 'true');
+    if (query.search) params.set('search', query.search);
+    if (query.sortBy) params.set('sortBy', query.sortBy);
+    if (query.direction) params.set('direction', query.direction);
+    if (query.limit !== undefined) params.set('limit', String(query.limit));
+    if (query.offset !== undefined) params.set('offset', String(query.offset));
+    if (query.subjectUserId) params.set('subjectUserId', query.subjectUserId);
+    if (query.justification) params.set('justification', query.justification);
+
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return apiFetch<TaskPageResponse>(`/api/v1/tasks${suffix}`, { method: 'GET' });
+  },
+
+  summary: (subjectUserId?: string) =>
+    apiFetch<TaskSummaryResponse>(
+      `/api/v1/tasks/summary${subjectUserId ? `?subjectUserId=${subjectUserId}` : ''}`,
+      { method: 'GET' },
+    ),
+
+  get: (taskId: string) => apiFetch<TaskResponse>(`/api/v1/tasks/${taskId}`, { method: 'GET' }),
+
+  create: (data: CreateTaskDto, subjectUserId?: string) =>
+    apiFetch<TaskResponse>(
+      `/api/v1/tasks${subjectUserId ? `?subjectUserId=${subjectUserId}` : ''}`,
+      { method: 'POST', body: JSON.stringify(data) },
+    ),
+
+  update: (taskId: string, data: UpdateTaskDto) =>
+    apiFetch<TaskResponse>(`/api/v1/tasks/${taskId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+
+  setStatus: (taskId: string, status: TaskStatus) =>
+    apiFetch<TaskResponse>(`/api/v1/tasks/${taskId}/status`, {
+      method: 'POST',
+      body: JSON.stringify({ status }),
+    }),
+
+  remove: (taskId: string) => apiFetch<void>(`/api/v1/tasks/${taskId}`, { method: 'DELETE' }),
 };

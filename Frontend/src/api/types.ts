@@ -61,3 +61,69 @@ export interface AccountResponse {
   createdAt: string;
   deactivatedAt: string | null;
 }
+
+// ── Tasks (Phase 3) ─────────────────────────────────────────────────────────
+
+export const TASK_STATUSES = ['TODO', 'IN_PROGRESS', 'DONE', 'CANCELLED'] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+export const TASK_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'] as const;
+export type TaskPriority = (typeof TASK_PRIORITIES)[number];
+
+export interface TaskResponse {
+  id: string;
+  ownerId: string;
+  title: string;
+  description: string | null;
+  status: TaskStatus;
+  priority: TaskPriority;
+  dueAt: string | null;
+  completedAt: string | null;
+  isOverdue: boolean;
+  createdFromActionItemId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TaskPageResponse {
+  items: TaskResponse[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export type TaskSummaryResponse = Record<TaskStatus, number>;
+
+export interface CreateTaskDto {
+  title: string;
+  description?: string | null;
+  priority?: TaskPriority;
+  dueAt?: string | null;
+}
+
+export interface UpdateTaskDto {
+  title?: string;
+  description?: string | null;
+  priority?: TaskPriority;
+  dueAt?: string | null;
+}
+
+/**
+ * Query parameters for a scoped list.
+ *
+ * `subjectUserId` is what lets HR read an employee's tasks. It is read by the
+ * server's scope guard, and every elevated read writes an audit entry before
+ * any row comes back.
+ */
+export interface ListTasksQuery {
+  status?: TaskStatus[];
+  priority?: TaskPriority[];
+  overdueOnly?: boolean;
+  search?: string;
+  sortBy?: 'dueAt' | 'priority' | 'createdAt' | 'updatedAt' | 'title';
+  direction?: 'asc' | 'desc';
+  limit?: number;
+  offset?: number;
+  subjectUserId?: string;
+  justification?: string;
+}

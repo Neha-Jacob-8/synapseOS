@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, Users, Activity, X } from 'lucide-react';
+import { LayoutDashboard, ListTodo, Users, Activity, X } from 'lucide-react';
 import { useAuth, useCapability } from '../auth/AuthProvider';
 import { cn } from '../lib/utils';
 
@@ -32,6 +32,17 @@ export function Sidebar({ onClose }: { onClose: () => void }) {
         >
           <LayoutDashboard size={18} />
           Dashboard
+        </NavLink>
+
+        <NavLink
+          to="/tasks"
+          className={({ isActive }) => cn(
+            "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+            isActive ? "bg-bg-secondary text-text-primary" : "text-text-secondary hover:bg-bg-secondary/50 hover:text-text-primary"
+          )}
+        >
+          <ListTodo size={18} />
+          Tasks
         </NavLink>
 
         {canManageAccounts && (

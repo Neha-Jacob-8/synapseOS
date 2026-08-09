@@ -33,9 +33,29 @@ export class TestHarness {
    */
   static async start(extraControllers: Type<unknown>[] = []): Promise<TestHarness> {
     const databaseUrl = process.env['TEST_DATABASE_URL'] ?? process.env['DATABASE_URL'];
-    if (databaseUrl !== undefined) {
-      process.env['DATABASE_URL'] = databaseUrl;
+
+    /**
+     * Fail closed if this is not a test database.
+     *
+     * `global-setup.ts` performs the same check, but only the integration
+     * vitest config loads it — and this class is what actually runs the
+     * TRUNCATE. When the contract specs briefly matched the UNIT config's
+     * `include`, they ran with no global setup, fell back to `DATABASE_URL`
+     * from `.env`, and wiped the development database. Nothing failed; the
+     * tests passed.
+     *
+     * The guard belongs here, next to the destructive operation, so no test
+     * runner configuration can route around it.
+     */
+    if (databaseUrl === undefined || !/_test(\?|$)/.test(databaseUrl)) {
+      throw new Error(
+        `TestHarness refuses to run against "${(databaseUrl ?? '(unset)').replace(/:[^:@]+@/, ':***@')}".\n` +
+          'It TRUNCATEs every table between tests, so the database name must end in `_test`.\n' +
+          'Set TEST_DATABASE_URL, or run via `pnpm test:integration`.',
+      );
     }
+
+    process.env['DATABASE_URL'] = databaseUrl;
 
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],

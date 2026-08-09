@@ -8,6 +8,7 @@ import { AppShell } from './layout/AppShell';
 import { Login } from './features/auth/Login';
 import { ChangePassword } from './features/auth/ChangePassword';
 import { Dashboard } from './features/dashboard/Dashboard';
+import { TasksList } from './features/tasks/TasksList';
 import { AccountsList } from './features/accounts/AccountsList';
 import { AuditLog } from './features/audit/AuditLog';
 import { Profile } from './features/profile/Profile';
@@ -45,6 +46,13 @@ export default function App() {
               <Route element={<RequireAuth><AppShell /></RequireAuth>}>
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
                 <Route path="/dashboard" element={<Dashboard />} />
+                {/*
+                  * No capability guard: tasks are personal workspace data, and
+                  * EVERY authenticated user has their own. Gating this on a
+                  * capability would lock employees out of their own work —
+                  * they hold none by design.
+                  */}
+                <Route path="/tasks" element={<TasksList />} />
                 <Route 
                   path="/accounts" 
                   element={

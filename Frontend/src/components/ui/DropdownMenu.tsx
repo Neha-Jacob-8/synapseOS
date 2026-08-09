@@ -134,9 +134,8 @@ export function DropdownMenuItem({
   onClick,
   children,
   isDestructive,
-}: {
+}: Omit<React.ComponentProps<'button'>, 'onClick'> & {
   onClick: () => void;
-  children: React.ReactNode;
   isDestructive?: boolean;
 }) {
   return (
