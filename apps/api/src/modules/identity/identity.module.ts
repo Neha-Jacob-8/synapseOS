@@ -103,10 +103,14 @@ import { RefreshCookie } from './interface/http/refresh-cookie';
     { provide: AuthenticationStrategy, useClass: PasswordStrategy },
 
     /**
-     * One Redis connection for the whole app, created here because the
-     * denylist is currently its only consumer. When BullMQ arrives in Phase 4
-     * this moves to `shared/cache` — at which point it is a provider move, not
-     * a change to anything that depends on it.
+     * The denylist's own Redis connection.
+     *
+     * Phase 4 was expected to consolidate this with BullMQ's. It did not, and
+     * deliberately: the two need opposite failure behaviour. BullMQ blocks on
+     * long reads and requires `maxRetriesPerRequest: null`; the settings below
+     * are the opposite on purpose, because a revocation check that hangs holds
+     * a request open, which is worse than one that errors. BullMQ also takes
+     * exclusive use of a connection for blocking commands.
      */
     {
       provide: Redis,

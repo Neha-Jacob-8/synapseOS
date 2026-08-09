@@ -9,6 +9,17 @@ import { z } from 'zod';
  * first request an hour later.
  */
 
+/**
+ * Env values are strings, and `z.coerce.boolean()` applies JS truthiness — so
+ * the string "false" coerces to TRUE. Any flag using it is stuck on, and the
+ * failure is invisible because the config looks correct.
+ */
+const boolean = (defaultValue: boolean) =>
+  z
+    .enum(['true', 'false', '1', '0'])
+    .default(defaultValue ? 'true' : 'false')
+    .transform((value) => value === 'true' || value === '1');
+
 const csv = (value: string): string[] =>
   value
     .split(',')
@@ -31,7 +42,7 @@ export const envSchema = z
     STORAGE_SECRET_ACCESS_KEY: z.string().min(1),
     STORAGE_BUCKET_DOCUMENTS: z.string().min(1).default('synapseos-documents'),
     STORAGE_BUCKET_AUDIO: z.string().min(1).default('synapseos-audio'),
-    STORAGE_FORCE_PATH_STYLE: z.coerce.boolean().default(true),
+    STORAGE_FORCE_PATH_STYLE: boolean(true),
 
     /**
      * CORS allowlist. Required from Phase 0 because the frontend is built
@@ -41,6 +52,17 @@ export const envSchema = z
      * is invalid with credentials.
      */
     CORS_ALLOWED_ORIGINS: z.string().default('http://localhost:5173').transform(csv),
+
+    /**
+     * Run the outbox relay in this process (§3.2).
+     *
+     * Every replica polling the same table means N times the queries and N
+     * publishes of each event. Job ids make that safe rather than correct — it
+     * is still wasted work. Run it on one instance, or on a dedicated worker.
+     * Tests set this false so they can drive `drain()` deterministically
+     * instead of racing a timer.
+     */
+    OUTBOX_RELAY_ENABLED: boolean(true),
 
     /**
      * Access-token signing key (Phase 1). HS256 with a shared secret is the

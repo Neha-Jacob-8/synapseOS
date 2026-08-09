@@ -29,6 +29,7 @@
     "@node-rs/argon2": "^2.0.2",
     "@prisma/client": "^6.1.0",
     "@synapseos/contracts": "workspace:*",
+    "bullmq": "^6.0.9",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
     "cookie-parser": "^1.4.7",

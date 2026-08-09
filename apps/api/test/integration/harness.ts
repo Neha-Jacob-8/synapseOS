@@ -57,6 +57,13 @@ export class TestHarness {
 
     process.env['DATABASE_URL'] = databaseUrl;
 
+    /**
+     * No background relay polling in tests. Otherwise the timer drains the
+     * outbox before the test's own `drain()` call and the assertion sees zero —
+     * a race that fails more often on a loaded machine, which is the worst kind.
+     */
+    process.env['OUTBOX_RELAY_ENABLED'] = 'false';
+
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
       controllers: extraControllers,
