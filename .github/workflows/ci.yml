@@ -73,6 +73,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Workspace packages compile to `dist/`, and apps/api resolves
+      # `@synapseos/contracts` through it. Nothing had imported that package
+      # until the outbox landed, so the gap was invisible: typecheck runs
+      # BEFORE build, and a fresh clone has no dist to resolve against. It
+      # passed locally only because a stale build was lying around.
+      - name: Build workspace packages
+        run: pnpm --filter "./packages/**" build
+
       - name: Generate Prisma client
         run: pnpm db:generate
 
