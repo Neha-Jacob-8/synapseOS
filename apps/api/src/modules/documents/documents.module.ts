@@ -10,7 +10,7 @@ import {
   RequestUploadUseCase,
   RetryDocumentUseCase,
 } from './application/use-cases/document.use-cases';
-import { ClaudeDocumentSummariser } from './infrastructure/claude-summariser';
+import { GroqDocumentSummariser } from './infrastructure/groq-summariser';
 import { DocxExtractor, PdfExtractor, PlainTextExtractor } from './infrastructure/content-extractors';
 import { DocumentIngestionWorker } from './infrastructure/document-ingestion.worker';
 import { PrismaDocumentRepository } from './infrastructure/prisma-document.repository';
@@ -28,7 +28,7 @@ import { DocumentsController } from './interface/http/documents.controller';
   controllers: [DocumentsController],
   providers: [
     { provide: DocumentRepository, useClass: PrismaDocumentRepository },
-    { provide: DocumentSummariser, useClass: ClaudeDocumentSummariser },
+    { provide: DocumentSummariser, useClass: GroqDocumentSummariser },
 
     PdfExtractor,
     DocxExtractor,

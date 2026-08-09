@@ -20,6 +20,21 @@ const boolean = (defaultValue: boolean) =>
     .default(defaultValue ? 'true' : 'false')
     .transform((value) => value === 'true' || value === '1');
 
+/**
+ * An env var present but empty means "not set".
+ *
+ * `.optional()` alone does not cover it: `GROQ_API_KEY=` in a .env file is the
+ * empty STRING, not undefined, so a `.min(1)` optional field rejects it and
+ * the app refuses to boot over a variable the user deliberately left blank.
+ * Commenting the line out works and setting it to nothing does not, which is
+ * a distinction nobody should have to discover.
+ */
+const optionalString = () =>
+  z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().min(1).optional(),
+  );
+
 const csv = (value: string): string[] =>
   value
     .split(',')
@@ -99,18 +114,37 @@ export const envSchema = z
     AUTH_COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
 
     /** Set when API and frontend share a registrable domain, e.g. `.example.com`. */
-    AUTH_COOKIE_DOMAIN: z.string().min(1).optional(),
+    AUTH_COOKIE_DOMAIN: optionalString(),
 
     /**
      * Bootstrap Admin. Applied by `pnpm db:seed` on an empty identities table
      * and never again — the first account cannot be created through the API,
      * because creating an account requires an authenticated Admin.
      */
-    BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
-    BOOTSTRAP_ADMIN_PASSWORD: z.string().min(12).optional(),
+    BOOTSTRAP_ADMIN_EMAIL: z.preprocess(
+      (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+      z.string().email().optional(),
+    ),
+    BOOTSTRAP_ADMIN_PASSWORD: z.preprocess(
+      (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+      z.string().min(12).optional(),
+    ),
 
-    // Anthropic — not used until Phase 4, optional so Phase 0 boots without it.
-    ANTHROPIC_API_KEY: z.string().min(1).optional(),
+    /**
+     * Groq serves the LLM features (document summarisation now; the assistant
+     * in Phases 7-8). Optional so the platform boots and everything else works
+     * without it — see GroqDocumentSummariser — but required in production
+     * below.
+     */
+    GROQ_API_KEY: optionalString(),
+
+    /**
+     * Configurable, not hardcoded: Groq's hosted model lineup changes, and a
+     * retired model id would otherwise mean a code change to recover from a
+     * provider-side deprecation. Check the current list at
+     * https://console.groq.com/docs/models before changing it.
+     */
+    GROQ_MODEL: z.string().min(1).default('llama-3.3-70b-versatile'),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production') {
@@ -123,11 +157,11 @@ export const envSchema = z
             'auth cookie requires SameSite=None; Secure, which browsers only send over HTTPS (§2.5).',
         });
       }
-      if (!env.ANTHROPIC_API_KEY) {
+      if (!env.GROQ_API_KEY) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          path: ['ANTHROPIC_API_KEY'],
-          message: 'ANTHROPIC_API_KEY is required in production.',
+          path: ['GROQ_API_KEY'],
+          message: 'GROQ_API_KEY is required in production.',
         });
       }
       if (env.AUTH_COOKIE_SAMESITE !== 'none') {

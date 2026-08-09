@@ -54,6 +54,9 @@ jobs:
       REFRESH_TOKEN_TTL_DAYS: 14
       TEMPORARY_PASSWORD_TTL_HOURS: 72
       AUTH_COOKIE_SAMESITE: lax
+      # No GROQ_API_KEY in CI: summarisation is expected to be unavailable, and
+      # the tests assert it degrades cleanly rather than taking anything down.
+      GROQ_MODEL: llama-3.3-70b-versatile
       # Integration tests refuse to run against a database whose name does not
       # end in `_test` — they TRUNCATE tables between cases.
       TEST_DATABASE_URL: postgresql://synapseos:synapseos_dev_password@localhost:5432/synapseos_test?schema=public

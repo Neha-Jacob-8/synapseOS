@@ -257,7 +257,7 @@ fails the module-boundary lint rule from Phase 0.
 | **ORM** | Prisma 5 | Best-in-class type generation and migrations. Kept behind repository interfaces so the domain never sees a Prisma type. | Prisma's query builder is weak for the hand-written hybrid-search SQL — we use `$queryRaw` for that one query deliberately. |
 | **Queue** | BullMQ + Redis | Mature, typed, supports retries/backoff/priorities/rate limits. Required for the transcription pipeline. | Adds Redis. Unavoidable given async requirements; Redis also serves as the session/rate-limit store. |
 | **Object storage** | S3-compatible (MinIO local, S3/Blob prod) | Audio and documents never belong in the database. Behind a `FileStorage` port. | — |
-| **LLM** | **Claude Opus 5** (`claude-opus-5`) via `@anthropic-ai/sdk` | Strongest available model for agentic tool-calling, which is the assistant's core. Also handles summarization and extraction. | Cost per call is real — mitigated by prompt caching and routing cheap tasks to lower `effort` (§3.4). |
+| **LLM** | **Groq** (`groq-sdk`, OpenAI-compatible), model from `GROQ_MODEL` | **Changed in Phase 4** from Claude Opus 5. Chosen for cost and inference speed; the model id is configuration, not code, so switching providers or models is an env change. | Open models are weaker at multi-step tool-calling than Claude, which is the assistant's core — see the note below. Groq also has no equivalent of Anthropic prompt caching, so §3.4's caching strategy does not apply. |
 | **Transcription** | `TranscriptionProvider` port; default self-hosted **faster-whisper** worker | Anthropic offers no speech API. Self-hosting keeps recordings (which contain the company's most sensitive conversations) inside our infrastructure and removes per-minute cost. | Requires running a GPU/CPU worker. Cloud adapters (Deepgram/AssemblyAI) implement the same port if ops burden proves too high. |
 | **Embeddings** | `EmbeddingProvider` port; default **Voyage AI** (`voyage-3`) | Anthropic offers no embeddings API; Voyage is the quality leader and the Anthropic-recommended pairing. | Sends text to a third party. A local `bge-m3` adapter behind the same port is the fallback if that's unacceptable — decide before Phase 4. |
 | **Frontend** | **Built externally in Google AI Studio** — not in this repo | Frontend is generated/maintained outside the backend codebase. Consequence: **the OpenAPI spec is the contract boundary**, not a shared TypeScript package (§2.5). | We lose end-to-end type sharing and compile-time breakage detection on API changes. Mitigated by generating OpenAPI from the same decorators that validate requests, and by contract tests — see §2.5. |
@@ -747,6 +747,30 @@ subject's own results).
 `MeetingTranscribed` enqueue re-index jobs through the same outbox. GIN index on
 the tsvector column, HNSW on the vector column.
 
+> **Provider change (Phase 4): Groq, not Anthropic.**
+>
+> Everything below that depends on *tool-calling quality* and *prompt caching*
+> needs revisiting before Phases 7–8:
+>
+> - **Prompt caching.** §3.4's cost argument — four small, permanently stable
+>   sub-agent prefixes that cache better than one large one — was an Anthropic
+>   feature. Groq has no equivalent, so the multi-agent design costs full input
+>   tokens on every delegation. The routing and containment benefits stand; the
+>   caching economics do not.
+> - **Structured outputs.** §3.2's action-item extraction used
+>   `messages.parse` with a Zod output format. The equivalent here is JSON mode
+>   plus explicit validation — which the document summariser already does, and
+>   which is what `parseSummary` exists for.
+> - **Tool-calling depth.** The supervisor/sub-agent topology asks the model to
+>   choose among tools and synthesise results. Open models are measurably
+>   weaker at this than Claude. The security architecture does not depend on
+>   model quality — a scope cannot be forged regardless — but answer quality
+>   does. Worth benchmarking a real delegation before committing to the full
+>   four-agent design.
+>
+> The `DocumentSummariser` port meant this swap touched one binding and one
+> adapter. The same shape applies to the assistant.
+
 ### 3.4 LLM cost and latency control
 
 Not every call needs the top model at full effort. Multi-agent delegation makes
@@ -913,7 +937,7 @@ That is roughly 450 lines of code we fully understand, with no version-skew risk
 against a fast-moving framework, direct access to every Anthropic feature our cost
 model depends on, and a security boundary we can read end to end in one sitting.
 
-**Recommendation: Option C — hand-rolled with `@anthropic-ai/sdk`.**
+**Recommendation: Option C — hand-rolled against the provider SDK.**
 
 The deciding factor is not code volume; it is that the framework's main value
 (managing agent state and dispatch) lands precisely on the one part of this system
