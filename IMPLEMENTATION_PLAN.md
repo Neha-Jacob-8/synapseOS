@@ -1283,10 +1283,19 @@ adds a chat surface **alongside** the existing UI.
 |---|---|---|
 | SSO/OAuth provider | Post-Phase 10 | §3.5 makes this additive — a new strategy class, nothing else changes. |
 | Compliance target (SOC 2 / GDPR) | Before production | Audit logging (Phase 1) and encryption at rest are in place regardless; formal controls layer on top. |
-| Embedding provider (Voyage vs. local) | **Before Phase 5** | Port isolates the choice, but it gates a data-residency question — don't let it slide past Phase 5. |
+| ~~Embedding provider~~ | ~~Before Phase 5~~ | **DECIDED: Google Gemini** (`gemini-embedding-001`), hosted. Local was ruled out explicitly. Note the data-residency consequence: document text leaves the company's infrastructure to be embedded — acceptable here, but it is a real change from the single-tenant premise in §1.1 and should be stated to whoever signs off. |
 | Transcription hosting (self vs. cloud) | **Before Phase 6** | Same shape: port isolates it, ops burden and data residency decide it. |
 | Orchestration framework (revisit) | Post-Phase 8 | Decided against for now (§3.6). Re-open only on the named triggers: agent depth > 1, durable resumable runs, or roughly ten-plus agents. |
 | Splitting orchestrator routing vs. synthesis effort | Post-Phase 8 | Currently one `medium` loop (§3.4). Split to `low`/`high` only if the per-agent cost dashboard shows routing turns dominating spend. |
+
+**Embedding dimension: 1536.**
+
+`gemini-embedding-001` supports 768 / 1536 / 3072 output dimensions. The choice
+is effectively permanent — it is the pgvector column width, so changing it means
+a migration plus re-embedding every document — and 3072 is not merely bigger, it
+is *unindexable*: pgvector's HNSW index caps at 2000 dimensions, so a 3072-wide
+column would fall back to sequential scans or need `halfvec`. 1536 keeps HNSW
+available and leaves quality headroom over 768.
 
 ### Top risks
 | Risk | Likelihood | Impact | Mitigation |
