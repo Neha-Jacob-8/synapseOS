@@ -70,6 +70,28 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
+      # MinIO is a `docker run` rather than a `services:` entry. The official
+      # image needs `server /data` as its command, and GitHub's service
+      # containers give no clean way to override the entrypoint — and the
+      # buckets have to be created before the first upload regardless.
+      # Mirrors the minio + minio-init pair in docker-compose.yml.
+      - name: Start MinIO
+        run: |
+          docker run -d --name minio -p 9000:9000 \
+            -e MINIO_ROOT_USER=synapseos \
+            -e MINIO_ROOT_PASSWORD=synapseos_dev_password \
+            minio/minio:latest server /data
+
+          for _ in $(seq 1 30); do
+            curl -sf http://localhost:9000/minio/health/live && break
+            sleep 1
+          done
+
+          docker run --rm --network host minio/mc:latest sh -c "
+            mc alias set local http://localhost:9000 synapseos synapseos_dev_password &&
+            mc mb --ignore-existing local/synapseos-documents &&
+            mc mb --ignore-existing local/synapseos-audio"
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
