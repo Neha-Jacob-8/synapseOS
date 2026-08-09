@@ -1117,7 +1117,7 @@ worth adding before this handles anything from outside the company.
 
 ---
 
-### Phase 5 — Search
+### Phase 5 — Search ✅ SHIPPED (API)
 **Goal:** Unified hybrid search over tasks and documents.
 **Size:** L
 

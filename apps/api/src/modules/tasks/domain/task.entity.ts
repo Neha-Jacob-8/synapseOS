@@ -49,6 +49,26 @@ export class TaskCreated extends DomainEvent {
   }
 }
 
+/**
+ * Any change to a task's searchable content.
+ *
+ * Distinct from TaskCreated/TaskCompleted, which are business facts other
+ * modules may care about. This one exists so the search index can be rebuilt —
+ * without it, renaming a task leaves the index describing the old title
+ * indefinitely, and nothing looks broken.
+ */
+export class TaskChanged extends DomainEvent {
+  readonly eventName = 'tasks.changed';
+
+  constructor(
+    readonly taskId: TaskId,
+    readonly ownerId: UserId,
+    occurredAt: Date,
+  ) {
+    super({ occurredAt });
+  }
+}
+
 export class TaskCompleted extends DomainEvent {
   readonly eventName = 'tasks.completed';
 
@@ -253,8 +273,27 @@ export class Task extends AggregateRoot {
     return ok(undefined);
   }
 
+  /**
+   * Every mutator funnels through here, so this is the one place that can
+   * guarantee the search index hears about a change without each new field
+   * remembering to emit something.
+   *
+   * `hasPendingEvents` does double duty as the guard. It means:
+   *
+   *   - a use case editing three fields records ONE TaskChanged, not three;
+   *   - `transitionTo` to DONE records TaskCompleted and NOT also TaskChanged,
+   *     because the more specific event was already recorded — every
+   *     tasks.* event routes to the indexer, so the second would be a
+   *     duplicate job describing the same final state.
+   *
+   * A transition with no event of its own (reopening to IN_PROGRESS) still
+   * records TaskChanged, which is exactly what the index needs.
+   */
   private touch(now: Date): void {
     this._updatedAt = now;
+    if (!this.hasPendingEvents) {
+      this.recordEvent(new TaskChanged(this.id, this.ownerId, now));
+    }
   }
 }
 

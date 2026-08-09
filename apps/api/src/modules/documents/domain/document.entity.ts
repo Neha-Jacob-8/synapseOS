@@ -34,6 +34,25 @@ export class DocumentIngested extends DomainEvent {
   }
 }
 
+/**
+ * The document now has text worth indexing.
+ *
+ * Emitted after extraction AND again after summarisation: the summary is part
+ * of what gets searched, so an index built from extraction alone would be
+ * missing the densest, most human-readable part of the row.
+ */
+export class DocumentIndexable extends DomainEvent {
+  readonly eventName = 'documents.indexable';
+
+  constructor(
+    readonly documentId: DocumentId,
+    readonly ownerId: UserId,
+    occurredAt: Date,
+  ) {
+    super({ occurredAt });
+  }
+}
+
 export interface DocumentSnapshot {
   readonly id: DocumentId;
   readonly ownerId: UserId;
@@ -209,12 +228,15 @@ export class Document extends AggregateRoot {
    * is the whole point of staging: a failed summary retries one API call
    * instead of re-parsing the file.
    */
-  completeExtraction(input: { text: string; contentHash: string }): void {
+  completeExtraction(input: { text: string; contentHash: string; now: Date }): void {
     this._extractedText = input.text;
     this._wordCount = countWords(input.text);
     this._contentHash = input.contentHash;
     this._failureReason = null;
     this._status = 'SUMMARISING';
+    // Searchable as soon as there is text — the user should not have to wait
+    // for a summary before the document is findable.
+    this.recordEvent(new DocumentIndexable(this.id, this.ownerId, input.now));
   }
 
   completeSummary(input: { summary: string; keyPoints: string[]; now: Date }): void {
@@ -223,6 +245,8 @@ export class Document extends AggregateRoot {
     this._failureReason = null;
     this._status = 'READY';
     this._readyAt = input.now;
+    // Re-index: the summary is part of the searchable content.
+    this.recordEvent(new DocumentIndexable(this.id, this.ownerId, input.now));
   }
 
   /**

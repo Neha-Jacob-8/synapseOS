@@ -326,6 +326,7 @@ export class ProcessDocumentStageUseCase {
       document.completeExtraction({
         text,
         contentHash: createHash('sha256').update(bytes).digest('hex'),
+        now: this.clock.now(),
       });
     } catch (error) {
       const failed = error instanceof ExtractionFailed;

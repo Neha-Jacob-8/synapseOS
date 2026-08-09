@@ -139,11 +139,25 @@ export class PrismaDocumentRepository extends DocumentRepository {
     });
   }
 
+  /** Deletes the row and notifies the search index in one transaction. */
   async delete(scope: WorkspaceScope, id: DocumentId): Promise<boolean> {
-    const { count } = await this.prisma.document.deleteMany({
-      where: { id, ...this.owned(scope) },
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.document.deleteMany({
+        where: { id, ownerId: scope.subjectUserId },
+      });
+      if (count === 0) return false;
+
+      await tx.outboxEvent.create({
+        data: {
+          eventName: 'documents.deleted',
+          aggregateType: 'Document',
+          aggregateId: id,
+          payload: { documentId: id, ownerId: scope.subjectUserId },
+          correlationId: this.context.correlationId ?? null,
+        },
+      });
+      return true;
     });
-    return count > 0;
   }
 
   async findForWorker(id: DocumentId, ownerId: UserId): Promise<Document | null> {

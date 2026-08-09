@@ -15,11 +15,14 @@ import { JobQueues } from '../../shared/jobs/jobs.module';
 const ROUTES: Readonly<Record<string, QueueName>> = {
   'documents.ingested': QUEUE_NAMES.DOCUMENT_INGESTION,
   'meetings.uploaded': QUEUE_NAMES.TRANSCRIPTION,
-  // Tasks emit events for the Phase 5 search index. Until that queue has a
-  // consumer they are routed and parked, which is the point of the outbox:
-  // the producer never has to know whether anyone is listening yet.
+  // Search indexing. The producers do not know this module exists — they
+  // record facts, and routing is decided here.
   'tasks.created': QUEUE_NAMES.SEARCH_INDEXING,
+  'tasks.changed': QUEUE_NAMES.SEARCH_INDEXING,
   'tasks.completed': QUEUE_NAMES.SEARCH_INDEXING,
+  'tasks.deleted': QUEUE_NAMES.SEARCH_INDEXING,
+  'documents.indexable': QUEUE_NAMES.SEARCH_INDEXING,
+  'documents.deleted': QUEUE_NAMES.SEARCH_INDEXING,
 };
 
 const BATCH_SIZE = 100;

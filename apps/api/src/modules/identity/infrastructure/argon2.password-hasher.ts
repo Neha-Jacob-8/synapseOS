@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Algorithm, hash, verify } from '@node-rs/argon2';
 import { randomBytes, randomInt } from 'node:crypto';
+import { AppConfig } from '../../../shared/config/config.module';
 import { PasswordHasher, SecretGenerator } from '../application/ports/password-hasher.port';
 
 /**
@@ -15,24 +16,59 @@ import { PasswordHasher, SecretGenerator } from '../application/ports/password-h
  * encoded in the PHC string, and `needsRehash` migrates users transparently on
  * their next login.
  */
-const PARAMS = {
+interface Argon2Params {
+  readonly algorithm: Algorithm;
+  readonly memoryCost: number;
+  readonly timeCost: number;
+  readonly parallelism: number;
+}
+
+export const PRODUCTION_ARGON2_PARAMS: Argon2Params = {
   algorithm: Algorithm.Argon2id,
   memoryCost: 19_456, // KiB
   timeCost: 2,
   parallelism: 1,
 } as const;
 
+/**
+ * Deliberately weak parameters, for the test environment ONLY.
+ *
+ * The integration suite onboards several accounts per test — each costing a
+ * hash on create, a verify on login, and a verify plus a hash on the forced
+ * password change, along with the timing-equalisation decoy. At production
+ * cost that is ~19 MiB allocated dozens of times per file, and it was enough
+ * to make the suite intermittently drop connections (ECONNRESET, socket hang
+ * up) on a loaded machine — a flake that looks like a networking bug.
+ *
+ * What this trades away is real but narrow: these tests exercise the auth
+ * FLOW, not the cost factor. The production parameters above are asserted
+ * directly in argon2.password-hasher.spec.ts, so weakening them here cannot
+ * weaken them anywhere else.
+ */
+const TEST_PARAMS: Argon2Params = {
+  algorithm: Algorithm.Argon2id,
+  memoryCost: 512,
+  timeCost: 1,
+  parallelism: 1,
+} as const;
+
 @Injectable()
 export class Argon2PasswordHasher extends PasswordHasher {
   private readonly logger = new Logger(Argon2PasswordHasher.name);
+  private readonly params: Argon2Params;
+
+  constructor(config: AppConfig) {
+    super();
+    this.params = config.isTest ? TEST_PARAMS : PRODUCTION_ARGON2_PARAMS;
+  }
 
   async hash(plaintext: string): Promise<string> {
-    return hash(plaintext, PARAMS);
+    return hash(plaintext, this.params);
   }
 
   async verify(storedHash: string, plaintext: string): Promise<boolean> {
     try {
-      return await verify(storedHash, plaintext, PARAMS);
+      return await verify(storedHash, plaintext, this.params);
     } catch (error) {
       /**
        * A malformed stored hash must be a failed login, not a 500. Throwing
@@ -60,9 +96,9 @@ export class Argon2PasswordHasher extends PasswordHasher {
 
     return (
       encoded.algorithm !== 'argon2id' ||
-      encoded.memoryCost < PARAMS.memoryCost ||
-      encoded.timeCost < PARAMS.timeCost ||
-      encoded.parallelism !== PARAMS.parallelism
+      encoded.memoryCost < this.params.memoryCost ||
+      encoded.timeCost < this.params.timeCost ||
+      encoded.parallelism !== this.params.parallelism
     );
   }
 }

@@ -1299,6 +1299,93 @@
           "documents"
         ]
       }
+    },
+    "/api/v1/search": {
+      "get": {
+        "description": "Searches everything by default; pass `type` to narrow to one kind. Combines full-text and vector retrieval — so \"how do I migrate the database\" finds a document titled \"Migration runbook\" that shares no exact wording with the query.",
+        "operationId": "Search_query",
+        "parameters": [
+          {
+            "name": "subjectUserId",
+            "required": false,
+            "in": "query",
+            "description": "Whose workspace to read. Defaults to the caller. Only HR may name another user, only for an active employee, and every such read is audited.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "justification",
+            "required": false,
+            "in": "query",
+            "description": "Reason for elevated access, stored on the audit entry. Ignored when reading your own workspace.",
+            "schema": {
+              "maxLength": 1000,
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": true,
+            "in": "query",
+            "description": "Supports web-search syntax: \"quoted phrases\", OR, and a leading - to exclude. Malformed input is tolerated rather than rejected.",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 400,
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "description": "Omit to search everything. Repeat to combine: ?type=TASK&type=DOCUMENT. Meetings join this list in Phase 6.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "TASK",
+                  "DOCUMENT"
+                ]
+              }
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Search tasks and documents",
+        "tags": [
+          "search"
+        ]
+      }
     }
   },
   "info": {
@@ -1996,6 +2083,67 @@
         "required": [
           "url",
           "expiresAt"
+        ]
+      },
+      "SearchHitResponse": {
+        "type": "object",
+        "properties": {
+          "entityType": {
+            "type": "string",
+            "enum": [
+              "TASK",
+              "DOCUMENT"
+            ]
+          },
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "snippet": {
+            "type": "string",
+            "description": "Excerpt around the match. Matched terms are wrapped in <mark> when the keyword branch found this hit. Treat as TEXT and escape it — do not render as raw HTML."
+          },
+          "matchedBy": {
+            "description": "Which retrievers found this. Both means the keyword and semantic branches agreed, which is the strongest relevance signal available.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "score": {
+            "type": "number",
+            "description": "Reciprocal-rank-fusion score. Comparable within one response only."
+          }
+        },
+        "required": [
+          "entityType",
+          "entityId",
+          "title",
+          "snippet",
+          "matchedBy",
+          "score"
+        ]
+      },
+      "SearchResponse": {
+        "type": "object",
+        "properties": {
+          "hits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchHitResponse"
+            }
+          },
+          "semanticEnabled": {
+            "type": "boolean",
+            "description": "False when no embedding provider is configured — results are keyword-only. Worth showing the user, since it changes what \"no results\" means."
+          }
+        },
+        "required": [
+          "hits",
+          "semanticEnabled"
         ]
       }
     }

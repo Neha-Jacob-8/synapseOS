@@ -368,3 +368,64 @@ model Document {
   @@index([ownerId, uploadedAt])
   @@map("documents")
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Search (Phase 5) — hybrid keyword + semantic
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum SearchEntityType {
+  TASK
+  DOCUMENT
+  // MEETING arrives in Phase 6 as transcript chunks.
+
+  @@map("search_entity_type")
+}
+
+/// One denormalised, searchable row per indexed thing (§1.3).
+///
+/// A single polymorphic table rather than searching `tasks` and `documents`
+/// directly, for three reasons:
+///
+///   1. Ranking. Reciprocal Rank Fusion needs ONE ordered list per branch. A
+///      UNION across tables with different columns produces that only by
+///      rewriting every query each time a type is added.
+///   2. Chunking. Phase 6 indexes transcript segments, where several index rows
+///      point at one meeting. A per-entity table cannot express that.
+///   3. Boundaries. The search module owns this table outright, so it never
+///      reaches into another module's tables — which §2.3 forbids.
+///
+/// The cost is derived state that can drift. The outbox is what keeps it
+/// honest: the index is rebuilt from an event written in the same transaction
+/// as the source row.
+model SearchIndexEntry {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  /// Denormalised so the scope predicate is one indexed column, exactly as it
+  /// is on tasks and documents (§1.3 invariant 4). It is applied INSIDE both
+  /// retrieval branches, never to the fused result.
+  ownerId String @map("owner_id") @db.Uuid
+
+  entityType SearchEntityType @map("entity_type")
+  entityId   String           @map("entity_id") @db.Uuid
+
+  /// What the result list shows.
+  title   String @db.VarChar(400)
+  /// What is actually searched. For a document this is the extracted text.
+  content String @db.Text
+
+  /// Null until the embedding job runs — or forever, if no provider is
+  /// configured. Keyword search works either way, so a null here degrades
+  /// quality rather than breaking the feature.
+  ///
+  /// Declared in raw SQL below (Prisma has no native `vector` type).
+  embeddedAt DateTime? @map("embedded_at") @db.Timestamptz(3)
+
+  /// Lets the indexer skip rows whose source has not changed.
+  sourceUpdatedAt DateTime @map("source_updated_at") @db.Timestamptz(3)
+  indexedAt       DateTime @default(now()) @map("indexed_at") @db.Timestamptz(3)
+
+  /// One index row per entity — the upsert target for re-indexing.
+  @@unique([entityType, entityId])
+  @@index([ownerId, entityType])
+  @@map("search_index_entries")
+}

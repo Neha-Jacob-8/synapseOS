@@ -103,7 +103,7 @@ export class TestHarness {
    */
   async reset(): Promise<void> {
     await this.prisma.$executeRawUnsafe(
-      'TRUNCATE TABLE audit_entries, sessions, password_credentials, identities, outbox_events RESTART IDENTITY CASCADE',
+      'TRUNCATE TABLE audit_entries, sessions, password_credentials, identities, outbox_events, search_index_entries RESTART IDENTITY CASCADE',
     );
     await this.redis.flushdb();
   }

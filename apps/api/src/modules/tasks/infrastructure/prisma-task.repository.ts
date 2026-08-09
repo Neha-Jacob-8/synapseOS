@@ -162,12 +162,33 @@ export class PrismaTaskRepository extends TaskRepository {
     });
   }
 
+  /**
+   * Delete, and tell the search index about it — in one transaction.
+   *
+   * The event is written HERE rather than recorded on the aggregate because
+   * after a delete there is no aggregate to record it on. Two statements in one
+   * transaction is what stops a deleted task lingering in search results
+   * because the row vanished and the notification did not.
+   */
   async delete(scope: WorkspaceScope, id: TaskId): Promise<boolean> {
-    // deleteMany, not delete: `delete` throws when nothing matches, and the
-    // scope predicate means "no match" is the ordinary answer for another
-    // person's task — not an exceptional condition.
-    const { count } = await this.prisma.task.deleteMany({ where: { id, ...this.owned(scope) } });
-    return count > 0;
+    return this.prisma.$transaction(async (tx) => {
+      // deleteMany, not delete: `delete` throws when nothing matches, and the
+      // scope predicate means "no match" is the ordinary answer for another
+      // person's task — not an exceptional condition.
+      const { count } = await tx.task.deleteMany({ where: { id, ownerId: scope.subjectUserId } });
+      if (count === 0) return false;
+
+      await tx.outboxEvent.create({
+        data: {
+          eventName: 'tasks.deleted',
+          aggregateType: 'Task',
+          aggregateId: id,
+          payload: { taskId: id, ownerId: scope.subjectUserId },
+          correlationId: this.context.correlationId ?? null,
+        },
+      });
+      return true;
+    });
   }
 
   async countByStatus(scope: WorkspaceScope): Promise<Record<TaskStatus, number>> {
