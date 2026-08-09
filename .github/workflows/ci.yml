@@ -87,7 +87,10 @@ jobs:
             sleep 1
           done
 
-          docker run --rm --network host minio/mc:latest sh -c "
+          # --entrypoint is required: the image's entrypoint IS `mc`, so a bare
+          # `sh -c` argument is parsed as `mc sh` and fails. docker-compose.yml
+          # overrides it the same way.
+          docker run --rm --network host --entrypoint /bin/sh minio/mc:latest -c "
             mc alias set local http://localhost:9000 synapseos synapseos_dev_password &&
             mc mb --ignore-existing local/synapseos-documents &&
             mc mb --ignore-existing local/synapseos-audio"
