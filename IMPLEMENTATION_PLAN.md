@@ -1283,19 +1283,27 @@ adds a chat surface **alongside** the existing UI.
 |---|---|---|
 | SSO/OAuth provider | Post-Phase 10 | §3.5 makes this additive — a new strategy class, nothing else changes. |
 | Compliance target (SOC 2 / GDPR) | Before production | Audit logging (Phase 1) and encryption at rest are in place regardless; formal controls layer on top. |
-| ~~Embedding provider~~ | ~~Before Phase 5~~ | **DECIDED: Google Gemini** (`gemini-embedding-001`), hosted. Local was ruled out explicitly. Note the data-residency consequence: document text leaves the company's infrastructure to be embedded — acceptable here, but it is a real change from the single-tenant premise in §1.1 and should be stated to whoever signs off. |
+| ~~Embedding provider~~ | ~~Before Phase 5~~ | **DECIDED: Jina** (`jina-embeddings-v3`, 1024 dims), hosted. Local was ruled out explicitly. Gemini was chosen first and reversed: this Google account could only mint ephemeral `AQ.` tokens, which expire in minutes — unusable for a background indexer, and a failure that would only appear after everyone stopped watching. Data-residency consequence stands: document text leaves the company's infrastructure to be embedded. That is a real departure from the single-tenant premise in §1.1 and should be stated to whoever signs off. |
 | Transcription hosting (self vs. cloud) | **Before Phase 6** | Same shape: port isolates it, ops burden and data residency decide it. |
 | Orchestration framework (revisit) | Post-Phase 8 | Decided against for now (§3.6). Re-open only on the named triggers: agent depth > 1, durable resumable runs, or roughly ten-plus agents. |
 | Splitting orchestrator routing vs. synthesis effort | Post-Phase 8 | Currently one `medium` loop (§3.4). Split to `low`/`high` only if the per-agent cost dashboard shows routing turns dominating spend. |
 
-**Embedding dimension: 1536.**
+**Embedding dimension: 1024**, the model's native width. Effectively permanent —
+it is the pgvector column definition, so changing it means a migration plus
+re-embedding everything. Anything above 2000 would be *unindexable*: pgvector's
+HNSW index caps there, and a wider column silently falls back to sequential
+scans rather than erroring.
 
-`gemini-embedding-001` supports 768 / 1536 / 3072 output dimensions. The choice
-is effectively permanent — it is the pgvector column width, so changing it means
-a migration plus re-embedding every document — and 3072 is not merely bigger, it
-is *unindexable*: pgvector's HNSW index caps at 2000 dimensions, so a 3072-wide
-column would fall back to sequential scans or need `halfvec`. 1536 keeps HNSW
-available and leaves quality headroom over 768.
+**Passages and queries are embedded with different task hints**
+(`retrieval.passage` vs `retrieval.query`). Retrieval is asymmetric — a stored
+passage is long and declarative, a query is short and interrogative — and using
+one hint for both costs real accuracy on exactly the short queries people type.
+`EmbeddingProvider` exposes two methods rather than an optional argument, so a
+caller cannot default their way into the wrong one.
+
+**Search degrades rather than breaks without a key.** The keyword branch needs
+no provider, so hybrid search returns keyword-only results and says so, in the
+same shape as summarisation without a Groq key.
 
 ### Top risks
 | Risk | Likelihood | Impact | Mitigation |

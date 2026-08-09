@@ -139,6 +139,26 @@ export const envSchema = z
     GROQ_API_KEY: optionalString(),
 
     /**
+     * Embeddings (Phase 5). Jina, chosen because it issues durable API keys
+     * without a card — Google AI Studio only offered short-lived ephemeral
+     * tokens on this account, and a background indexer cannot use those.
+     *
+     * Optional: the keyword half of hybrid search needs no key, so search
+     * works (less well) without one rather than being unavailable.
+     */
+    JINA_API_KEY: optionalString(),
+    JINA_EMBEDDING_MODEL: z.string().min(1).default('jina-embeddings-v3'),
+
+    /**
+     * Vector width, and effectively permanent — it is the pgvector column
+     * definition, so changing it means a migration plus re-embedding
+     * everything. 1024 is the model's native size and sits well under
+     * pgvector's 2000-dimension HNSW ceiling; above that the index silently
+     * degrades to sequential scans.
+     */
+    JINA_EMBEDDING_DIMENSIONS: z.coerce.number().int().min(64).max(2000).default(1024),
+
+    /**
      * Configurable, not hardcoded: Groq's hosted model lineup changes, and a
      * retired model id would otherwise mean a code change to recover from a
      * provider-side deprecation. Check the current list at

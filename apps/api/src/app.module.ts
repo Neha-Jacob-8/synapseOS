@@ -5,6 +5,7 @@ import { PersistenceModule } from './shared/persistence/persistence.module';
 import { RequestContextModule } from './shared/request-context/request-context.module';
 import { JobsModule } from './shared/jobs/jobs.module';
 import { StorageModule } from './shared/storage/storage.module';
+import { EmbeddingModule } from './shared/embedding/embedding.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { HealthModule } from './modules/health/health.module';
 import { DocumentsModule } from './modules/documents/documents.module';
@@ -29,6 +30,7 @@ import { IdentityModule } from './modules/identity/identity.module';
     RequestContextModule,
     JobsModule,
     StorageModule,
+    EmbeddingModule,
 
     // Feature modules.
     // AuditModule precedes IdentityModule: identity's use cases resolve
