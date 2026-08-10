@@ -159,6 +159,24 @@ export const envSchema = z
     JINA_EMBEDDING_DIMENSIONS: z.coerce.number().int().min(64).max(2000).default(1024),
 
     /**
+     * Minimum cosine similarity for a semantic hit to count.
+     *
+     * Without a floor the vector branch returns its top-N whatever the
+     * distance, so on a small corpus EVERY row is a "top 50 result". Measured
+     * against real data: a genuine match scored 0.389 while an unrelated row
+     * scored -0.039 — negatively correlated, and still returned. Reciprocal
+     * rank fusion then scores adjacent ranks almost identically (1/61 vs
+     * 1/62), so the noise arrives looking as confident as the signal.
+     *
+     * 0.25 sits well below the observed good match and well above the noise.
+     * It is EMPIRICAL and corpus-dependent, which is why it is configuration:
+     * raise it if weak matches surface, lower it if semantic search stops
+     * finding things keyword search misses — which is the entire reason it
+     * exists.
+     */
+    SEARCH_MIN_SIMILARITY: z.coerce.number().min(-1).max(1).default(0.25),
+
+    /**
      * Configurable, not hardcoded: Groq's hosted model lineup changes, and a
      * retired model id would otherwise mean a code change to recover from a
      * provider-side deprecation. Check the current list at

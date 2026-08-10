@@ -30,6 +30,15 @@ export interface SearchOutcome {
  */
 const CANDIDATES_PER_BRANCH = 50;
 
+/**
+ * Minimum cosine similarity for a semantic hit, injected rather than read from
+ * config here — the application layer may not import AppConfig (§2.2). The
+ * module root binds it.
+ */
+export abstract class SearchRelevancePolicy {
+  abstract readonly minSimilarity: number;
+}
+
 @Injectable()
 export class HybridSearchUseCase {
   private readonly logger = new Logger(HybridSearchUseCase.name);
@@ -37,6 +46,7 @@ export class HybridSearchUseCase {
   constructor(
     private readonly index: SearchIndex,
     private readonly embeddings: EmbeddingProvider,
+    private readonly relevance: SearchRelevancePolicy,
   ) {}
 
   async execute(scope: WorkspaceScope, input: SearchInput): Promise<SearchOutcome> {
@@ -88,7 +98,7 @@ export class HybridSearchUseCase {
 
     try {
       const embedding = await this.embeddings.embedQuery(query);
-      return await this.index.semanticSearch(scope, embedding, retrieval);
+      return await this.index.semanticSearch(scope, embedding, retrieval, this.relevance.minSimilarity);
     } catch (error) {
       this.logger.error({ err: error }, 'Semantic branch failed; returning keyword results only');
       return [];

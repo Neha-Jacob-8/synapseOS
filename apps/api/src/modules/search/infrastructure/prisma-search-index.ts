@@ -86,9 +86,15 @@ export class PrismaSearchIndex extends SearchIndex {
     scope: WorkspaceScope,
     embedding: readonly number[],
     query: RetrievalQuery,
+    minSimilarity: number,
   ): Promise<RankedHit[]> {
     const types = query.types === undefined ? null : [...query.types];
     const vector = toVectorLiteral(embedding);
+    /**
+     * Expressed as a DISTANCE bound rather than `1 - distance > threshold`,
+     * so the predicate is on the same operator the HNSW index is built for.
+     */
+    const maxDistance = 1 - minSimilarity;
 
     const rows = await this.prisma.$queryRaw<RawHit[]>`
       SELECT
@@ -103,6 +109,7 @@ export class PrismaSearchIndex extends SearchIndex {
       FROM search_index_entries
       WHERE owner_id = ${scope.subjectUserId}::uuid
         AND embedding IS NOT NULL
+        AND embedding <=> ${vector}::vector <= ${maxDistance}
         AND (${types}::text[] IS NULL OR entity_type::text = ANY(${types}::text[]))
       ORDER BY embedding <=> ${vector}::vector
       LIMIT ${query.candidateLimit}

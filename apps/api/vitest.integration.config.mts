@@ -27,6 +27,12 @@ export default defineConfig({
     include: ['test/integration/**/*.spec.ts', 'test/contract/**/*.spec.ts'],
     globalSetup: ['test/integration/global-setup.ts'],
     /**
+     * Runs before the test file — and therefore before it imports AppModule.
+     * That ordering is load-bearing: ConfigModule reads and caches env at
+     * import time, so anything set later is ignored. See setup-env.ts.
+     */
+    setupFiles: ['test/integration/setup-env.ts'],
+    /**
      * One process, one file at a time. These tests truncate shared tables
      * between cases; running files in parallel against one database makes them
      * flaky in a way that looks like a real bug.

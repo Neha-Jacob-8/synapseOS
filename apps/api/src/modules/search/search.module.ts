@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common';
+import { AppConfig } from '../../shared/config/config.module';
 import { SearchIndex } from './application/ports/search-index.port';
 import {
   BackfillEmbeddingsUseCase,
   HybridSearchUseCase,
   IndexEntityUseCase,
+  SearchRelevancePolicy,
 } from './application/use-cases/search.use-cases';
 import { PrismaSearchIndex } from './infrastructure/prisma-search-index';
 import { SearchIndexingWorker } from './infrastructure/search-indexing.worker';
@@ -20,6 +22,13 @@ import { SearchController } from './interface/http/search.controller';
   controllers: [SearchController],
   providers: [
     { provide: SearchIndex, useClass: PrismaSearchIndex },
+    {
+      provide: SearchRelevancePolicy,
+      useFactory: (config: AppConfig): SearchRelevancePolicy => ({
+        minSimilarity: config.get('SEARCH_MIN_SIMILARITY'),
+      }),
+      inject: [AppConfig],
+    },
     HybridSearchUseCase,
     IndexEntityUseCase,
     BackfillEmbeddingsUseCase,

@@ -33,11 +33,18 @@ export abstract class SearchIndex {
   /** Full-text over the generated tsvector. Needs no embedding provider. */
   abstract keywordSearch(scope: WorkspaceScope, query: RetrievalQuery): Promise<RankedHit[]>;
 
-  /** Vector nearest-neighbour. Returns [] when nothing has been embedded yet. */
+  /**
+   * Vector nearest-neighbour, above a minimum similarity.
+   *
+   * The floor is not optional. Without it this returns the top-N by distance
+   * however distant they are, so a small corpus makes every row a result and
+   * fusion presents the noise as confidently as the signal.
+   */
   abstract semanticSearch(
     scope: WorkspaceScope,
     embedding: readonly number[],
     query: RetrievalQuery,
+    minSimilarity: number,
   ): Promise<RankedHit[]>;
 
   /** Upsert on (entityType, entityId). Clears the embedding when text changes. */

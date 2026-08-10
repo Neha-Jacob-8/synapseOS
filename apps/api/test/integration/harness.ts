@@ -55,14 +55,19 @@ export class TestHarness {
       );
     }
 
-    process.env['DATABASE_URL'] = databaseUrl;
-
     /**
-     * No background relay polling in tests. Otherwise the timer drains the
-     * outbox before the test's own `drain()` call and the assertion sees zero —
-     * a race that fails more often on a loaded machine, which is the worst kind.
+     * Setting env HERE would be too late — ConfigModule reads and caches it
+     * when app.module.ts is imported, which happens at the top of this file.
+     * `test/integration/setup-env.ts` does it before that. What remains here
+     * are the GUARDS, which still catch a misconfigured run.
      */
-    process.env['OUTBOX_RELAY_ENABLED'] = 'false';
+    const redisUrl = process.env['REDIS_URL'] ?? '';
+    if (redisUrl === '' || /^\/?(0)?$/.test(new URL(redisUrl).pathname)) {
+      throw new Error(
+        `TestHarness refuses Redis database 0 ("${redisUrl}"). It calls FLUSHDB between ` +
+          'tests, which would wipe a running development server. Use /1 or higher.',
+      );
+    }
 
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],

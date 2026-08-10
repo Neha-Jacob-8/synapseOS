@@ -331,9 +331,74 @@ describe('Phase 5 — Hybrid search', () => {
     });
   });
 
+  describe('semantic relevance floor', () => {
+    /**
+     * Embeddings are attached directly rather than fetched: CI has no provider
+     * key, and the behaviour under test is the SQL predicate, not the model.
+     * Two orthogonal unit vectors give exactly known similarities — 1.0 for the
+     * query's own direction, and 0.0 for the other.
+     */
+    const unitVector = (hotIndex: number): number[] =>
+      Array.from({ length: 1024 }, (_, index) => (index === hotIndex ? 1 : 0));
+
+    const attach = async (entityId: string, vector: number[]) => {
+      const [row] = await harness.prisma.$queryRaw<{ id: string }[]>`
+        SELECT id FROM search_index_entries WHERE entity_id = ${entityId}::uuid
+      `;
+      await index.attachEmbedding(row!.id, vector);
+    };
+
+    it('excludes hits below the similarity floor', async () => {
+      const near = crypto.randomUUID();
+      const far = crypto.randomUUID();
+
+      for (const [entityId, title] of [[near, 'Relevant'], [far, 'Unrelated']] as const) {
+        await index.upsert({
+          entityType: 'DOCUMENT',
+          entityId,
+          ownerId: employee.userId,
+          title,
+          content: title,
+          sourceUpdatedAt: new Date(),
+        });
+      }
+
+      await attach(near, unitVector(0));
+      await attach(far, unitVector(1));
+
+      const query = unitVector(0);
+      const scope = await scopeForSelf(employee.userId);
+
+      // similarity 1.0 and 0.0 against the query. A floor of 0.25 keeps one.
+      const above = await index.semanticSearch(scope, query, { text: '', candidateLimit: 50 }, 0.25);
+      expect(above.map((hit) => hit.title)).toEqual(['Relevant']);
+
+      // With no floor, the orthogonal row comes back too — which is exactly
+      // the noise the floor exists to remove. Verified against real data: an
+      // unrelated row scored -0.039 and was still returned.
+      const unfiltered = await index.semanticSearch(scope, query, { text: '', candidateLimit: 50 }, -1);
+      expect(unfiltered).toHaveLength(2);
+    });
+  });
+
   it('requires authentication', async () => {
     expect((await harness.http.get(`${API}/search?q=anything`)).status).toBe(401);
   });
+
+  /** A real self-scope, from the real authorize() — never hand-constructed. */
+  const scopeForSelf = async (userId: string) => {
+    const { WorkspaceScope, AccessPolicy, AuditTrail, SubjectDirectory } = await import(
+      '../../src/shared/kernel'
+    );
+    const result = await WorkspaceScope.authorize({
+      actor: { userId: userId as never, role: 'EMPLOYEE' },
+      subjectUserId: userId as never,
+      policy: harness.app.get(AccessPolicy),
+      directory: harness.app.get(SubjectDirectory),
+      audit: harness.app.get(AuditTrail),
+    });
+    return result.unwrap();
+  };
 
   /** Projects a task into the index the way the worker does. */
   const indexTaskDirectly = async (taskId: string): Promise<void> => {

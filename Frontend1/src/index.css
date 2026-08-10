@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-bg-base: var(--bg-base);
+  --color-bg-surface: var(--bg-surface);
+  --color-text-base: var(--text-base);
+  --color-text-muted: var(--text-muted);
+  --color-border-subtle: var(--border-subtle);
+  --color-status-success: var(--status-success);
+  --color-status-pending: var(--status-pending);
+  --color-status-destructive: var(--status-destructive);
+  --color-bg-inactive: var(--bg-inactive);
+}
+
+:root {
+  --bg-base: #f9fafb;
+  --bg-surface: #ffffff;
+  --text-base: #111827;
+  --text-muted: #6b7280;
+  --border-subtle: #e5e7eb;
+  
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  
+  --status-success: #16a34a;
+  --status-pending: #d97706;
+  --status-destructive: #dc2626;
+  
+  --bg-inactive: #f3f4f6;
+}
+
+.dark {
+  --bg-base: #0f1115;
+  --bg-surface: #1a1d24;
+  --text-base: #f3f4f6;
+  --text-muted: #9ca3af;
+  --border-subtle: #374151;
+  
+  --accent: #3b82f6;
+  --accent-hover: #60a5fa;
+  
+  --status-success: #22c55e;
+  --status-pending: #f59e0b;
+  --status-destructive: #ef4444;
+  
+  --bg-inactive: #374151;
+}
+
+body {
+  background-color: var(--bg-base);
+  color: var(--text-base);
+  font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+}
