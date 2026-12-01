@@ -1,8 +1,8 @@
 import { type INestApplication, type Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import Redis from 'ioredis';
+import type { AddressInfo } from 'node:net';
 import request from 'supertest';
-import type { App } from 'supertest/types';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
 import { PrismaService } from '../../src/shared/persistence/prisma.service';
@@ -22,6 +22,7 @@ export class TestHarness {
     readonly app: INestApplication,
     readonly prisma: PrismaService,
     private readonly redis: Redis,
+    private readonly baseUrl: string,
   ) {}
 
   /**
@@ -95,17 +96,28 @@ export class TestHarness {
       corsOrigins: ['http://localhost:5173'],
     });
 
-    await app.init();
+    /**
+     * Listen ONCE, on loopback only. Handing supertest the bare server makes
+     * it listen on a fresh ephemeral port on every interface for every
+     * request — and when another process already holds that port number on
+     * 127.0.0.1 (editors' language servers do), the more specific binding
+     * wins and the request lands in that process. The symptom was a random
+     * empty-bodied 404 or ECONNRESET a few times per run. Binding 127.0.0.1
+     * explicitly lets the OS refuse a port that is already taken.
+     */
+    await app.listen(0, '127.0.0.1');
+    const { port } = app.getHttpServer().address() as AddressInfo;
 
     return new TestHarness(
       app,
       app.get(PrismaService),
       app.get(Redis),
+      `http://127.0.0.1:${port}`,
     );
   }
 
-  get http(): request.Agent {
-    return request(this.app.getHttpServer() as App);
+  get http(): ReturnType<typeof request> {
+    return request(this.baseUrl);
   }
 
   /**
