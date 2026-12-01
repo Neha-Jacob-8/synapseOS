@@ -39,3 +39,6 @@ require_('REDIS_URL', process.env['TEST_REDIS_URL'] ?? 'redis://localhost:6379/1
 require_('OUTBOX_RELAY_ENABLED', 'false');
 
 require_('NODE_ENV', 'test');
+
+// The Phase 7 single-agent harness is what the assistant suite drives.
+require_('ASSISTANT_HARNESS_ENABLED', 'true');

@@ -16,7 +16,8 @@
     "openapi:generate": "nest build && node dist/openapi/generate-spec.js",
     "openapi:check": "nest build && node dist/openapi/generate-spec.js --check",
     "db:seed": "tsx prisma/seed.ts",
-    "test:integration": "vitest run --config vitest.integration.config.mts"
+    "test:integration": "vitest run --config vitest.integration.config.mts",
+    "test:eval": "vitest run --config vitest.eval.config.mts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1106.0",
