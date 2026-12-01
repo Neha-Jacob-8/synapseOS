@@ -4,7 +4,7 @@
  * centralised rather than written as string literals at call sites.
  */
 export const QUEUE_NAMES = {
-  TRANSCRIPTION: 'transcription',
+  MEETING_PROCESSING: 'meeting-processing',
   DOCUMENT_INGESTION: 'document-ingestion',
   SEARCH_INDEXING: 'search-indexing',
 } as const;
