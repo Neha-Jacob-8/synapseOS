@@ -96,6 +96,11 @@ services:
         for bucket in synapseos-documents synapseos-audio; do
           aws s3api head-bucket --bucket "$$bucket" 2>/dev/null ||
             aws s3api create-bucket --bucket "$$bucket" >/dev/null || exit 1
+          # Browsers upload straight to storage with a presigned PUT, so the
+          # bucket must allow the web app's origin — without this the API's
+          # tests pass and every upload from the browser is blocked by CORS.
+          aws s3api put-bucket-cors --bucket "$$bucket" --cors-configuration \
+            '{"CORSRules":[{"AllowedOrigins":["http://localhost:5173"],"AllowedMethods":["PUT","GET","HEAD"],"AllowedHeaders":["content-type"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3000}]}' || exit 1
         done
         echo 'buckets ready'
 

@@ -48,7 +48,7 @@ message naming it. The full list with explanations is
 | `JWT_SECRET` | At least 32 random bytes. Rotating it signs everyone out. |
 | `CORS_ALLOWED_ORIGINS` | The web app's exact origin(s). |
 | `AUTH_COOKIE_SAMESITE` | `none` when the web app is on a different site from the API (requires HTTPS). |
-| `STORAGE_*` | Endpoint, keys, and the two bucket names. Buckets must exist. |
+| `STORAGE_*` | Endpoint, keys, and the two bucket names. Buckets must exist, with a **CORS rule** allowing the web app's origin to `PUT`, `GET` and `HEAD` with a `content-type` header — browsers upload straight to storage, and without it every upload fails while the API looks healthy. `docker-compose.yml`'s `storage-init` shows the rule. |
 | `GROQ_API_KEY` | Without it, transcription, summaries and the assistant report themselves unavailable; everything else works. |
 
 Leave `ASSISTANT_HARNESS_ENABLED` unset — config validation refuses it in
