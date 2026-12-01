@@ -15,10 +15,12 @@ Architecture and SOLID.
 
 ## Status
 
-**Phases 0–5 complete.** Accounts and access control, tasks, document upload
-with background extraction and summarisation, and hybrid (keyword + semantic)
-search — all behind the `WorkspaceScope` authorization primitive, with a web
-client in `frontend/`. Meetings and the AI assistant layer are next.
+**Phases 0–5 complete; Phase 6a (meeting transcription) done in the API.**
+Accounts and access control, tasks, document upload with background extraction
+and summarisation, meeting recordings transcribed to timestamped text, and
+hybrid (keyword + semantic) search across all of it — behind the
+`WorkspaceScope` authorization primitive, with a web client in `frontend/`.
+Next: meeting summaries and action items (6b), then the AI assistant layer.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -28,7 +30,7 @@ client in `frontend/`. Meetings and the AI assistant layer are next.
 | 3 | Tasks (reference module) | ✅ |
 | 4 | Async infrastructure & documents | ✅ API |
 | 5 | Hybrid search | ✅ API |
-| 6 | Meetings | ⬜ |
+| 6 | Meetings — 6a transcription ✅ API · 6b summary & action items ⬜ | 🟡 |
 | 7 | Domain sub-agents | ⬜ |
 | 8 | Chatbot orchestrator | ⬜ |
 | 9 | Dashboard & recommendations | ⬜ |
@@ -41,7 +43,6 @@ client in `frontend/`. Meetings and the AI assistant layer are next.
 ```
 apps/
   api/                    NestJS modular monolith
-  transcription-worker/   Python + faster-whisper (Phase 6, not started)
 frontend/                 React web client (Vite, port 5173)
 packages/
   contracts/              Job schemas shared API <-> worker
@@ -62,7 +63,13 @@ TypeScript package, is the contract between them — see
 
 ## Getting started
 
-**Prerequisites:** Node 20.11+, pnpm 9 (`corepack enable`), Docker.
+**Prerequisites:** Node 20.11+, pnpm 9 (`corepack enable`), Docker, and
+`ffmpeg` for meeting audio (`brew install ffmpeg` / `apt-get install ffmpeg`).
+
+AI features need a [Groq API key](https://console.groq.com/keys) in
+`apps/api/.env` (`GROQ_API_KEY`): document summaries and meeting
+transcription. Without one, everything else works and those features report
+themselves as not configured.
 
 ```bash
 # 1. Install dependencies

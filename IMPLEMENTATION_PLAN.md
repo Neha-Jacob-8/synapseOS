@@ -258,7 +258,7 @@ fails the module-boundary lint rule from Phase 0.
 | **Queue** | BullMQ + Redis | Mature, typed, supports retries/backoff/priorities/rate limits. Required for the transcription pipeline. | Adds Redis. Unavoidable given async requirements; Redis also serves as the session/rate-limit store. |
 | **Object storage** | S3-compatible (MinIO local, S3/Blob prod) | Audio and documents never belong in the database. Behind a `FileStorage` port. | — |
 | **LLM** | **Groq** (`groq-sdk`, OpenAI-compatible), model from `GROQ_MODEL` | **Changed in Phase 4** from Claude Opus 5. Chosen for cost and inference speed; the model id is configuration, not code, so switching providers or models is an env change. | Open models are weaker at multi-step tool-calling than Claude, which is the assistant's core — see the note below. Groq also has no equivalent of Anthropic prompt caching, so §3.4's caching strategy does not apply. |
-| **Transcription** | `TranscriptionProvider` port; default self-hosted **faster-whisper** worker | Anthropic offers no speech API. Self-hosting keeps recordings (which contain the company's most sensitive conversations) inside our infrastructure and removes per-minute cost. | Requires running a GPU/CPU worker. Cloud adapters (Deepgram/AssemblyAI) implement the same port if ops burden proves too high. |
+| **Transcription** | `Transcriber` port; **Groq-hosted Whisper** (`whisper-large-v3-turbo`) *(changed in Phase 6a from a self-hosted faster-whisper worker — see Phase 6)* | Anthropic offers no speech API. Self-hosting keeps recordings (which contain the company's most sensitive conversations) inside our infrastructure and removes per-minute cost. | Requires running a GPU/CPU worker. Cloud adapters (Deepgram/AssemblyAI) implement the same port if ops burden proves too high. |
 | **Embeddings** | `EmbeddingProvider` port; default **Voyage AI** (`voyage-3`) | Anthropic offers no embeddings API; Voyage is the quality leader and the Anthropic-recommended pairing. | Sends text to a third party. A local `bge-m3` adapter behind the same port is the fallback if that's unacceptable — decide before Phase 4. |
 | **Frontend** | **Built externally in Google AI Studio** — not in this repo | Frontend is generated/maintained outside the backend codebase. Consequence: **the OpenAPI spec is the contract boundary**, not a shared TypeScript package (§2.5). | We lose end-to-end type sharing and compile-time breakage detection on API changes. Mitigated by generating OpenAPI from the same decorators that validate requests, and by contract tests — see §2.5. |
 | **Auth** | JWT access (15 min) + rotating refresh (7 d) in httpOnly cookie, Argon2id hashing | Stateless verification, revocable via refresh rotation + Redis denylist. | Slightly more complex than sessions; buys clean SSO extension (§3.5). |
@@ -329,6 +329,12 @@ navigation in the UI is a convenience, never a control — every endpoint
 independently enforces capability and `WorkspaceScope` (§3.1).
 
 ### 2.6 A note on the Python worker
+
+> **Superseded in Phase 6a.** Transcription moved to Groq-hosted Whisper behind
+> the `Transcriber` port, so there is no Python worker and no
+> `apps/transcription-worker`. The reasoning below still applies if recordings
+> ever have to stay on our own infrastructure: a self-hosted adapter would slot
+> in behind the same port.
 
 Transcription is the one place where "one language everywhere" loses. `faster-whisper`
 is Python; there is no equivalent-quality Node binding. Rather than compromise, the
@@ -977,7 +983,7 @@ product — that's the structural check on "the chatbot is additive."
 **Goal:** A running skeleton with all infrastructure wired and CI green.
 **Size:** S
 
-- Monorepo (pnpm workspaces): `apps/api`, `apps/transcription-worker`, `packages/contracts`, `packages/config` *(no `apps/web` — frontend is external, §2.5)*
+- Monorepo (pnpm workspaces): `apps/api`, `apps/transcription-worker` *(dropped in 6a)*, `packages/contracts`, `packages/config` *(no `apps/web` — frontend is external, §2.5)*
 - CORS allowlist wired from validated config (the external frontend needs it from day one)
 - OpenAPI generation scaffolded so the spec exists before the first real endpoint lands
 - Docker Compose: Postgres 16 + pgvector, Redis, MinIO
@@ -1133,9 +1139,30 @@ worth adding before this handles anything from outside the company.
 
 ---
 
-### Phase 6 — Meetings
+### Phase 6 — Meetings — 6a ✅ SHIPPED (API) · 6b pending
 **Goal:** The full audio → transcript → summary → action items → tasks flow.
-**Size:** XL — the largest phase; consider splitting 6a (transcription) / 6b (extraction + conversion) if it runs long.
+**Size:** XL — split into 6a (upload + transcription) and 6b (summary, action-item extraction, conversion to tasks).
+
+> **6a, as built.** Transcription uses **Groq-hosted Whisper** instead of a
+> self-hosted faster-whisper worker: it reuses the existing Groq key, keeps the
+> codebase all-TypeScript, and needs no GPU. ffmpeg normalises every upload to
+> 16 kHz mono and cuts it into 10-minute chunks (under Groq's per-request
+> limit); chunk timestamps are offset back into one transcript. Trade-offs
+> accepted: **no speaker diarization** (`speaker` is null, ready for a provider
+> that fills it), recordings leave our infrastructure, and words at a chunk
+> boundary can be clipped. Limits: 500 MB upload, 4 hours of audio.
+>
+> Upload is a single presigned PUT (valid one hour) rather than chunked and
+> resumable — fine at these sizes; multipart is the upgrade if uploads fail on
+> poor connections. Recordings live in their own bucket (`AudioStorage`).
+> Transcripts are indexed into search as one entry per meeting (title + full
+> text), like documents. A stage is marked FAILED only after its last queue
+> attempt, and a manual retry records a fresh event, so retries genuinely run.
+>
+> 17 integration tests (upload to the real audio bucket, transcript storage and
+> redelivery idempotency, failure and retry, search, isolation, HR audit,
+> playback, delete) and 28 unit tests, including the chunker against real
+> ffmpeg.
 
 - Audio upload (chunked, resumable; recordings are large)
 - Python transcription worker: `faster-whisper`, speaker diarization, timestamped segments
@@ -1367,7 +1394,6 @@ synapseOS/
 │   │       │   ├── kernel/       # Result, DomainEvent, IDs, Clock, WorkspaceScope
 │   │       │   └── infrastructure/ # db, queue, storage, llm — behind ports
 │   │       └── main.ts
-│   └── transcription-worker/     # Python + faster-whisper
 ├── frontend/                     # React web client, generated in Google AI
 │                                 # Studio from openapi.json (§2.5)
 ├── packages/
