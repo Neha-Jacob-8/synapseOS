@@ -1,3 +1,4 @@
+import { RateLimit } from '../../../../shared/rate-limit/rate-limit';
 import {
   Body,
   Controller,
@@ -52,6 +53,7 @@ export class AuthController {
   ) {}
 
   @Public()
+  @RateLimit('login')
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -87,6 +89,7 @@ export class AuthController {
    * it is verified by the use case.
    */
   @Public()
+  @RateLimit('session')
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({

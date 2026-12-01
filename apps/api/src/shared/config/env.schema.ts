@@ -218,10 +218,23 @@ export const envSchema = z
     ASSISTANT_ENABLED: boolean(true),
 
     /**
+     * Per-person daily cap on assistant tokens (prompt + completion), across
+     * every agent a turn fans out to. A soft warning is not useful to a
+     * script; past the cap, chat answers 429 until UTC midnight.
+     */
+    ASSISTANT_DAILY_TOKEN_LIMIT: z.coerce.number().int().min(1_000).default(500_000),
+
+    /**
      * The internal harness that runs ONE sub-agent against one question
      * (Phase 7). For development and evaluation only; refused in production.
      */
     ASSISTANT_HARNESS_ENABLED: boolean(false),
+
+    /**
+     * Per-user / per-IP request budgets (Phase 10; see shared/rate-limit).
+     * Off only for load tests that deliberately exceed them.
+     */
+    RATE_LIMIT_ENABLED: boolean(true),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production') {

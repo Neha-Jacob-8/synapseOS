@@ -1,3 +1,4 @@
+import { RateLimitGuard } from '../../shared/rate-limit/rate-limit';
 import { Global, Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { APP_GUARD } from '@nestjs/core';
@@ -158,6 +159,8 @@ import { RefreshCookie } from './interface/http/refresh-cookie';
 
     // ── Global guards (order matters — see the note above) ───────────────
     { provide: APP_GUARD, useClass: AuthenticatedGuard },
+    // After authentication, so signed-in traffic is counted per user.
+    { provide: APP_GUARD, useClass: RateLimitGuard },
     { provide: APP_GUARD, useClass: PasswordRotationGuard },
     { provide: APP_GUARD, useClass: CapabilityGuard },
     { provide: APP_GUARD, useClass: WorkspaceScopeGuard },
