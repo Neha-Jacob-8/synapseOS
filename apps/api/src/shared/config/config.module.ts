@@ -12,8 +12,19 @@ import { validateEnv, type Env } from './env.schema';
 export class AppConfig {
   constructor(private readonly inner: ConfigService<Env, true>) {}
 
+  /**
+   * A blank value is returned as `undefined`, matching what validation decided.
+   *
+   * `ConfigService.get` falls back to the RAW `process.env` value whenever the
+   * validated value is undefined. So `GROQ_API_KEY=` — which the schema
+   * correctly turns into "not set" — came back as `''`, every optional
+   * integration looked configured, and each job failed with "Invalid API Key"
+   * instead of the feature reporting itself unavailable. Required strings are
+   * all `min(1)`, so only an unset optional key can arrive here blank.
+   */
   get<K extends keyof Env>(key: K): Env[K] {
-    return this.inner.get(key, { infer: true }) as Env[K];
+    const value: unknown = this.inner.get(key, { infer: true });
+    return (typeof value === 'string' && value.trim() === '' ? undefined : value) as Env[K];
   }
 
   get isProduction(): boolean {
