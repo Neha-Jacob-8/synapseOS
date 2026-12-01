@@ -11,7 +11,7 @@ import { BackfillEmbeddingsUseCase, IndexEntityUseCase } from '../application/us
 const BACKFILL_INTERVAL_MS = 15_000;
 
 /**
- * Keeps the search index in step with tasks and documents.
+ * Keeps the search index in step with tasks, documents and meetings.
  *
  * Reads the source row at index time rather than trusting the event payload.
  * An event describes what happened at one instant; by the time the job runs the
@@ -19,10 +19,10 @@ const BACKFILL_INTERVAL_MS = 15_000;
  * index permanently behind by one edit. Reading current state makes the job
  * naturally idempotent — running it twice produces the same index row.
  *
- * It queries the `tasks` and `documents` TABLES directly, which is the one
+ * It queries the source TABLES directly, which is the one
  * place this codebase crosses a module boundary at the data layer. The
  * alternative — importing both modules' repositories — would make the search
- * module depend on every module it indexes, and Phase 6 would add a third.
+ * module depend on every module it indexes.
  * A read-only projection is the lesser coupling, and it is confined to this
  * file.
  */
@@ -87,7 +87,7 @@ export class SearchIndexingWorker implements OnApplicationBootstrap, OnModuleDes
     this.backfillTimer.unref();
   }
 
-  /** Handles the outbox envelope emitted by the tasks and documents modules. */
+  /** Handles the outbox envelope emitted by the tasks, documents and meetings modules. */
   private async handle(job: Job): Promise<void> {
     const data = job.data as { eventName?: string; aggregateType?: string; aggregateId?: string };
     const { aggregateType, aggregateId } = data;
@@ -98,6 +98,7 @@ export class SearchIndexingWorker implements OnApplicationBootstrap, OnModuleDes
 
     if (aggregateType === 'Task') return this.indexTask(aggregateId);
     if (aggregateType === 'Document') return this.indexDocument(aggregateId);
+    if (aggregateType === 'Meeting') return this.indexMeeting(aggregateId);
 
     this.logger.warn({ aggregateType }, 'Indexing job for an unknown aggregate type');
   }
@@ -149,6 +150,45 @@ export class SearchIndexingWorker implements OnApplicationBootstrap, OnModuleDes
       // on page 40.
       content: [document.summary ?? '', body].join('\n\n').trim(),
       sourceUpdatedAt: document.updatedAt,
+    });
+  }
+
+  /**
+   * One entry per meeting: title plus the whole transcript, like documents.
+   *
+   * Per-segment entries would let a hit deep-link to the moment it was said,
+   * but would also flood results with near-duplicate rows from one meeting.
+   * Worth revisiting alongside chunked embeddings, which long transcripts need
+   * for good semantic recall.
+   */
+  private async indexMeeting(meetingId: string): Promise<void> {
+    const meeting = await this.prisma.meeting.findUnique({ where: { id: meetingId } });
+
+    if (meeting === null) {
+      await this.indexEntity.remove('MEETING', meetingId);
+      return;
+    }
+    // Not searchable until there is a transcript, for the same reason as
+    // documents before extraction.
+    if (meeting.status !== 'READY') return;
+
+    const segments = await this.prisma.transcriptSegment.findMany({
+      where: { meetingId },
+      orderBy: { position: 'asc' },
+      select: { speaker: true, text: true },
+    });
+    const transcript = segments
+      .map((segment) => (segment.speaker === null ? segment.text : `${segment.speaker}: ${segment.text}`))
+      .join('\n');
+    if (transcript.trim() === '') return;
+
+    await this.indexEntity.upsert({
+      entityType: 'MEETING',
+      entityId: meeting.id,
+      ownerId: meeting.ownerId,
+      title: meeting.title,
+      content: [meeting.title, transcript].join('\n\n'),
+      sourceUpdatedAt: meeting.updatedAt,
     });
   }
 }

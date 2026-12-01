@@ -22,8 +22,8 @@ export class SearchQueryDto extends WorkspaceScopedQueryDto {
     isArray: true,
     enum: SEARCH_ENTITY_TYPES,
     description:
-      'Omit to search everything. Repeat to combine: ?type=TASK&type=DOCUMENT. ' +
-      'Meetings join this list in Phase 6.',
+      'Omit to search everything. Repeat to combine: ?type=TASK&type=MEETING. ' +
+      'MEETING hits match the title or transcript.',
   })
   @IsOptional()
   // A single `?type=TASK` arrives as a string, not an array.

@@ -1,4 +1,4 @@
-export const SEARCH_ENTITY_TYPES = ['TASK', 'DOCUMENT'] as const;
+export const SEARCH_ENTITY_TYPES = ['TASK', 'DOCUMENT', 'MEETING'] as const;
 export type SearchEntityType = (typeof SEARCH_ENTITY_TYPES)[number];
 
 export interface RankedHit {
