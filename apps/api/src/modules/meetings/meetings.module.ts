@@ -1,12 +1,21 @@
 import { Module } from '@nestjs/common';
 import { AppConfig } from '../../shared/config/config.module';
-import { MeetingRepository, Transcriber } from './application/ports/meeting.ports';
+import { TasksModule } from '../tasks/tasks.module';
 import {
+  ActionItemRepository,
+  MeetingRepository,
+  MeetingSummariser,
+  Transcriber,
+} from './application/ports/meeting.ports';
+import {
+  AcceptActionItemUseCase,
   ConfirmMeetingUploadUseCase,
+  DiscardActionItemUseCase,
   DeleteMeetingUseCase,
   GetMeetingAudioUrlUseCase,
   GetMeetingUseCase,
   GetTranscriptUseCase,
+  ListActionItemsUseCase,
   ListMeetingsUseCase,
   ProcessMeetingStageUseCase,
   RequestMeetingUploadUseCase,
@@ -14,22 +23,28 @@ import {
   UpdateMeetingUseCase,
 } from './application/use-cases/meeting.use-cases';
 import { AudioChunker } from './infrastructure/audio-chunker';
+import { GroqMeetingSummariser } from './infrastructure/groq-meeting-summariser';
 import { GroqTranscriber } from './infrastructure/groq-transcriber';
 import { MeetingProcessingWorker } from './infrastructure/meeting-processing.worker';
+import { PrismaActionItemRepository } from './infrastructure/prisma-action-item.repository';
 import { PrismaMeetingRepository } from './infrastructure/prisma-meeting.repository';
 import { MeetingsController } from './interface/http/meetings.controller';
 
 /**
- * Meetings (Phase 6a): recording upload and transcription.
+ * Meetings (Phase 6): recording upload, transcription, summary, and action
+ * items that the uploader can accept into tasks.
  *
- * Summaries and action items (6b) add stages to the same pipeline; nothing in
- * here needs to change shape for them.
+ * Imports `TasksModule` for its published `CreateTaskUseCase` — the one way an
+ * accepted action item becomes a task (§2.3).
  */
 @Module({
+  imports: [TasksModule],
   controllers: [MeetingsController],
   providers: [
     { provide: MeetingRepository, useClass: PrismaMeetingRepository },
+    { provide: ActionItemRepository, useClass: PrismaActionItemRepository },
     { provide: Transcriber, useClass: GroqTranscriber },
+    { provide: MeetingSummariser, useClass: GroqMeetingSummariser },
     {
       provide: AudioChunker,
       useFactory: (config: AppConfig) => new AudioChunker(config.get('FFMPEG_PATH')),
@@ -46,10 +61,13 @@ import { MeetingsController } from './interface/http/meetings.controller';
     DeleteMeetingUseCase,
     RetryMeetingUseCase,
     ProcessMeetingStageUseCase,
+    ListActionItemsUseCase,
+    AcceptActionItemUseCase,
+    DiscardActionItemUseCase,
 
     MeetingProcessingWorker,
   ],
   // For the Phase 7 MeetingAgent, through the module root.
-  exports: [ListMeetingsUseCase, GetMeetingUseCase, GetTranscriptUseCase],
+  exports: [ListMeetingsUseCase, GetMeetingUseCase, GetTranscriptUseCase, ListActionItemsUseCase],
 })
 export class MeetingsModule {}

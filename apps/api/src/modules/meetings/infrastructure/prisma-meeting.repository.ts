@@ -3,6 +3,7 @@ import { Prisma, type Meeting as MeetingRow } from '@prisma/client';
 import { MeetingId, UserId, type WorkspaceScope } from '../../../shared/kernel';
 import { PrismaService } from '../../../shared/persistence/prisma.service';
 import { RequestContextService } from '../../../shared/request-context/request-context.module';
+import type { ProposedActionItem } from '../domain/action-item.entity';
 import { Meeting } from '../domain/meeting.entity';
 import type { TranscriptSegment } from '../domain/transcript';
 import {
@@ -27,9 +28,15 @@ const toMeeting = (row: MeetingRow): Meeting =>
     detectedLanguage: row.detectedLanguage,
     durationMs: row.durationMs,
     segmentCount: row.segmentCount,
+    summary: row.summary,
+    keyPoints: toStringArray(row.keyPoints),
     uploadedAt: row.uploadedAt,
     transcribedAt: row.transcribedAt,
+    summarisedAt: row.summarisedAt,
   });
+
+const toStringArray = (value: Prisma.JsonValue | null): string[] | null =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : null;
 
 /**
  * Segments are inserted in batches. A two-hour meeting is well over a thousand
@@ -96,14 +103,32 @@ export class PrismaMeetingRepository extends MeetingRepository {
     return this.persist(meeting, scope.subjectUserId);
   }
 
-  saveFromWorker(meeting: Meeting, transcript?: readonly TranscriptSegment[]): Promise<void> {
-    return this.persist(meeting, meeting.ownerId, transcript);
+  async findTranscriptForWorker(
+    id: MeetingId,
+    ownerId: UserId,
+  ): Promise<readonly TranscriptSegment[]> {
+    return this.prisma.transcriptSegment.findMany({
+      where: { meetingId: id, ownerId },
+      orderBy: { position: 'asc' },
+      select: { startMs: true, endMs: true, speaker: true, text: true },
+    });
+  }
+
+  saveFromWorker(
+    meeting: Meeting,
+    output: {
+      readonly transcript?: readonly TranscriptSegment[];
+      readonly actionItems?: readonly ProposedActionItem[];
+    } = {},
+  ): Promise<void> {
+    return this.persist(meeting, meeting.ownerId, output.transcript, output.actionItems);
   }
 
   private async persist(
     meeting: Meeting,
     ownerId: string,
     transcript?: readonly TranscriptSegment[],
+    actionItems?: readonly ProposedActionItem[],
   ): Promise<void> {
     const events = meeting.pullEvents();
 
@@ -116,6 +141,9 @@ export class PrismaMeetingRepository extends MeetingRepository {
       durationMs: meeting.durationMs,
       segmentCount: meeting.segmentCount,
       transcribedAt: meeting.transcribedAt,
+      summary: meeting.summary,
+      keyPoints: meeting.keyPoints === null ? Prisma.DbNull : meeting.keyPoints,
+      summarisedAt: meeting.summarisedAt,
     };
 
     await this.prisma.$transaction(
@@ -150,6 +178,27 @@ export class PrismaMeetingRepository extends MeetingRepository {
                 endMs: segment.endMs,
                 speaker: segment.speaker,
                 text: segment.text,
+              })),
+            });
+          }
+        }
+
+        if (actionItems !== undefined) {
+          // Replace, never append, for the same reason. Only the SUMMARISE
+          // stage writes these, and it runs only while the meeting is
+          // SUMMARISING — before any item can have been accepted — so nothing
+          // the uploader decided is ever replaced.
+          await tx.actionItem.deleteMany({ where: { meetingId: meeting.id } });
+          if (actionItems.length > 0) {
+            await tx.actionItem.createMany({
+              data: actionItems.map((item, position) => ({
+                meetingId: meeting.id,
+                ownerId,
+                position,
+                description: item.description,
+                assigneeName: item.assigneeName,
+                dueHint: item.dueHint,
+                sourceStartMs: item.sourceStartMs,
               })),
             });
           }

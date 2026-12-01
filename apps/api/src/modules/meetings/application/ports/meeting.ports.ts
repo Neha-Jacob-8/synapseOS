@@ -1,4 +1,10 @@
-import { type MeetingId, type UserId, type WorkspaceScope } from '../../../../shared/kernel';
+import {
+  type ActionItemId,
+  type MeetingId,
+  type UserId,
+  type WorkspaceScope,
+} from '../../../../shared/kernel';
+import type { ActionItem, ProposedActionItem } from '../../domain/action-item.entity';
 import type { Meeting, MeetingStatus } from '../../domain/meeting.entity';
 import type { TranscriptSegment } from '../../domain/transcript';
 
@@ -37,15 +43,45 @@ export abstract class MeetingRepository {
   /** The worker's read path — (id, owner) from the job payload. See DocumentRepository. */
   abstract findForWorker(id: MeetingId, ownerId: UserId): Promise<Meeting | null>;
 
+  /** Same (id, owner) predicate, for the summary stage. */
+  abstract findTranscriptForWorker(
+    id: MeetingId,
+    ownerId: UserId,
+  ): Promise<readonly TranscriptSegment[]>;
+
   /**
-   * The worker's write path. When `transcript` is given it REPLACES any
-   * existing segments, in the same transaction as the meeting row — so a
-   * redelivered job cannot leave a transcript with every segment twice.
+   * The worker's write path. A stage's output REPLACES any earlier output, in
+   * the same transaction as the meeting row — so a redelivered job cannot
+   * leave a transcript with every segment twice, or two copies of every
+   * action item.
    */
   abstract saveFromWorker(
     meeting: Meeting,
-    transcript?: readonly TranscriptSegment[],
+    output?: {
+      readonly transcript?: readonly TranscriptSegment[];
+      readonly actionItems?: readonly ProposedActionItem[];
+    },
   ): Promise<void>;
+}
+
+/**
+ * Action items, scoped like everything else and always addressed through
+ * their meeting — an item id alone is never enough to reach one.
+ */
+export abstract class ActionItemRepository {
+  /** Ordered items, or null when no such meeting exists in this scope. */
+  abstract listForMeeting(
+    scope: WorkspaceScope,
+    meetingId: MeetingId,
+  ): Promise<readonly ActionItem[] | null>;
+
+  abstract findById(
+    scope: WorkspaceScope,
+    meetingId: MeetingId,
+    id: ActionItemId,
+  ): Promise<ActionItem | null>;
+
+  abstract save(scope: WorkspaceScope, item: ActionItem): Promise<void>;
 }
 
 export interface TranscriptionResult {
@@ -85,5 +121,39 @@ export class TranscriptionFailed extends Error {
   ) {
     super(message);
     this.name = 'TranscriptionFailed';
+  }
+}
+
+export interface MeetingSummary {
+  readonly summary: string;
+  readonly keyPoints: string[];
+  readonly actionItems: readonly ProposedActionItem[];
+}
+
+/**
+ * Transcript to summary, key points and proposed action items (6b).
+ *
+ * The transcript is untrusted text — anyone can say anything in a meeting —
+ * and nothing this returns takes effect on its own: action items are
+ * proposals until the uploader accepts them, and acceptance always creates
+ * the task in the uploader's own workspace.
+ */
+export abstract class MeetingSummariser {
+  abstract get isAvailable(): boolean;
+  abstract summarise(input: {
+    title: string;
+    recordedAt: Date | null;
+    segments: readonly TranscriptSegment[];
+  }): Promise<MeetingSummary>;
+}
+
+export class SummarisationFailed extends Error {
+  constructor(
+    message: string,
+    /** False for a rejected key or a request the API refuses outright. */
+    readonly retryable: boolean,
+  ) {
+    super(message);
+    this.name = 'SummarisationFailed';
   }
 }

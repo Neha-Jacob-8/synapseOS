@@ -15,6 +15,8 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { WorkspaceScopedQueryDto } from '../../../../../shared/auth';
+import { TASK_PRIORITIES } from '../../../application/use-cases/meeting.use-cases';
+import { ACTION_ITEM_STATUSES } from '../../../domain/action-item.entity';
 import { MAX_AUDIO_BYTES, SUPPORTED_AUDIO_MIME_TYPES } from '../../../domain/audio-format';
 import { MAX_TITLE_LENGTH, MEETING_STATUSES } from '../../../domain/meeting.entity';
 
@@ -170,8 +172,10 @@ export class MeetingResponse {
     type: String,
     enum: MEETING_STATUSES,
     description:
-      'AWAITING_UPLOAD until the recording arrives, then TRANSCRIBING → READY. Poll while ' +
-      '`isProcessing` is true; a long recording takes minutes.',
+      'AWAITING_UPLOAD until the recording arrives, then TRANSCRIBING → SUMMARISING → READY. ' +
+      'Poll while `isProcessing` is true; a long recording takes minutes. The transcript is ' +
+      'readable from SUMMARISING onward, and stays readable if only the summary fails ' +
+      '(FAILED_SUMMARY).',
   })
   status!: string;
 
@@ -193,11 +197,23 @@ export class MeetingResponse {
   @ApiProperty({ type: Number, nullable: true })
   segmentCount!: number | null;
 
+  @ApiProperty({ type: Boolean, description: 'True once the transcript can be fetched.' })
+  hasTranscript!: boolean;
+
+  @ApiProperty({ type: String, nullable: true, description: 'Null until the summary stage completes.' })
+  summary!: string | null;
+
+  @ApiProperty({ type: String, isArray: true, nullable: true })
+  keyPoints!: string[] | null;
+
   @ApiProperty({ type: String, format: 'date-time' })
   uploadedAt!: string;
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   transcribedAt!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  summarisedAt!: string | null;
 }
 
 export class MeetingPageResponse {
@@ -255,4 +271,94 @@ export class AudioUrlResponse {
 
   @ApiProperty({ type: String, format: 'date-time' })
   expiresAt!: string;
+}
+
+export class ActionItemResponse {
+  @ApiProperty({ type: String, format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ type: String, format: 'uuid' })
+  meetingId!: string;
+
+  @ApiProperty({ type: Number, description: 'Order within the meeting, from 0.' })
+  position!: number;
+
+  @ApiProperty({ type: String, description: 'The work, as proposed by the model.' })
+  description!: string;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'The name the transcript attached to the work. Shown for context only: accepting the ' +
+      'item always creates the task in the meeting owner\'s own workspace.',
+  })
+  assigneeName!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, description: 'The deadline as said, e.g. "by Friday".' })
+  dueHint!: string | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'Milliseconds into the recording where it was said, for jump-to-timestamp.',
+  })
+  sourceStartMs!: number | null;
+
+  @ApiProperty({
+    type: String,
+    enum: ACTION_ITEM_STATUSES,
+    description:
+      'PROPOSED awaits a decision. ACCEPTED stays ACCEPTED even if the task is later deleted ' +
+      '(taskId then becomes null). A DISCARDED item can still be accepted.',
+  })
+  status!: string;
+
+  @ApiProperty({ type: String, format: 'uuid', nullable: true })
+  taskId!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  resolvedAt!: string | null;
+}
+
+export class ActionItemListResponse {
+  @ApiProperty({ type: () => ActionItemResponse, isArray: true })
+  items!: ActionItemResponse[];
+}
+
+/** Every field optional: an empty body accepts the item as proposed. */
+export class AcceptActionItemDto {
+  @ApiPropertyOptional({
+    type: String,
+    maxLength: 200,
+    description: 'Task title. Defaults to the action item text.',
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  title?: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    maxLength: 10_000,
+    description: 'Task description. Defaults to where the item came from; null for none.',
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsString()
+  @MaxLength(10_000)
+  description?: string | null;
+
+  @ApiPropertyOptional({ type: String, enum: TASK_PRIORITIES })
+  @IsOptional()
+  @IsIn(TASK_PRIORITIES)
+  priority?: (typeof TASK_PRIORITIES)[number];
+
+  @ApiPropertyOptional({ type: String, format: 'date-time', nullable: true })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null)
+  @IsDateString()
+  dueAt?: string | null;
 }

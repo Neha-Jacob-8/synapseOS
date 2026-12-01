@@ -16,6 +16,7 @@ const ROUTES: Readonly<Record<string, QueueName>> = {
   'documents.ingested': QUEUE_NAMES.DOCUMENT_INGESTION,
   'documents.retry_requested': QUEUE_NAMES.DOCUMENT_INGESTION,
   'meetings.transcription_requested': QUEUE_NAMES.MEETING_PROCESSING,
+  'meetings.summary_requested': QUEUE_NAMES.MEETING_PROCESSING,
   // Search indexing. The producers do not know this module exists — they
   // record facts, and routing is decided here.
   'tasks.created': QUEUE_NAMES.SEARCH_INDEXING,

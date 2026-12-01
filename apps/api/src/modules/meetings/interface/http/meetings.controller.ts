@@ -11,21 +11,34 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { MeetingId, ValidationError, isUuid, type WorkspaceScope } from '../../../../shared/kernel';
+import {
+  ActionItemId,
+  MeetingId,
+  ValidationError,
+  isUuid,
+  type WorkspaceScope,
+} from '../../../../shared/kernel';
 import { RequiresWorkspaceScope, Scope } from '../../../../shared/auth';
+import type { ActionItem } from '../../domain/action-item.entity';
 import type { Meeting } from '../../domain/meeting.entity';
 import {
+  AcceptActionItemUseCase,
   ConfirmMeetingUploadUseCase,
   DeleteMeetingUseCase,
+  DiscardActionItemUseCase,
   GetMeetingAudioUrlUseCase,
   GetMeetingUseCase,
   GetTranscriptUseCase,
+  ListActionItemsUseCase,
   ListMeetingsUseCase,
   RequestMeetingUploadUseCase,
   RetryMeetingUseCase,
   UpdateMeetingUseCase,
 } from '../../application/use-cases/meeting.use-cases';
 import {
+  AcceptActionItemDto,
+  ActionItemListResponse,
+  ActionItemResponse,
   AudioUrlResponse,
   ListMeetingsQueryDto,
   MeetingPageResponse,
@@ -37,7 +50,8 @@ import {
 } from './dto/meeting.dto';
 
 /**
- * Meetings (Phase 6a): upload a recording, get a timestamped transcript.
+ * Meetings (Phase 6): upload a recording, get a timestamped transcript, a
+ * summary, and action items to accept into tasks.
  *
  * Upload is the same two-step flow as documents — reserve, PUT straight to
  * storage, confirm — and every route is workspace-scoped, so HR elevated
@@ -58,6 +72,9 @@ export class MeetingsController {
     private readonly updateMeeting: UpdateMeetingUseCase,
     private readonly deleteMeeting: DeleteMeetingUseCase,
     private readonly retryMeeting: RetryMeetingUseCase,
+    private readonly listActionItems: ListActionItemsUseCase,
+    private readonly acceptActionItem: AcceptActionItemUseCase,
+    private readonly discardActionItem: DiscardActionItemUseCase,
   ) {}
 
   @Post('upload-url')
@@ -213,7 +230,12 @@ export class MeetingsController {
   @Post(':meetingId/retry')
   @HttpCode(HttpStatus.OK)
   @ApiParam({ name: 'meetingId', format: 'uuid' })
-  @ApiOperation({ summary: 'Re-run transcription after a failure' })
+  @ApiOperation({
+    summary: 'Re-run the failed stage',
+    description:
+      'From FAILED_TRANSCRIPTION re-runs transcription; from FAILED_SUMMARY re-runs only the ' +
+      'summary, keeping the transcript.',
+  })
   @ApiResponse({ status: 200, type: MeetingResponse })
   @ApiResponse({ status: 409, description: 'The meeting has not failed.' })
   async retry(
@@ -223,6 +245,79 @@ export class MeetingsController {
     const result = await this.retryMeeting.execute(scope, parseMeetingId(meetingId));
     if (result.isErr()) throw result.unwrapErr();
     return toResponse(result.unwrap());
+  }
+
+  @Get(':meetingId/action-items')
+  @ApiParam({ name: 'meetingId', format: 'uuid' })
+  @ApiOperation({
+    summary: 'List the action items found in a meeting',
+    description: 'Empty until the summary stage completes.',
+  })
+  @ApiResponse({ status: 200, type: ActionItemListResponse })
+  async actionItems(
+    @Scope() scope: WorkspaceScope,
+    @Param('meetingId') meetingId: string,
+  ): Promise<ActionItemListResponse> {
+    const result = await this.listActionItems.execute(scope, parseMeetingId(meetingId));
+    if (result.isErr()) throw result.unwrapErr();
+    return { items: result.unwrap().map(toActionItemResponse) };
+  }
+
+  @Post(':meetingId/action-items/:itemId/accept')
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: 'meetingId', format: 'uuid' })
+  @ApiParam({ name: 'itemId', format: 'uuid' })
+  @ApiOperation({
+    summary: 'Accept an action item, creating a task from it',
+    description:
+      'Optionally edit the task first: every body field is optional, and an empty body accepts ' +
+      'the item as proposed. The task is always created in the meeting owner\'s workspace, ' +
+      'whatever name the item mentions. Safe to repeat after a network error: a second accept ' +
+      'never creates a second task.',
+  })
+  @ApiResponse({ status: 200, type: ActionItemResponse })
+  @ApiResponse({ status: 409, description: 'The item was already accepted.' })
+  async accept(
+    @Scope() scope: WorkspaceScope,
+    @Param('meetingId') meetingId: string,
+    @Param('itemId') itemId: string,
+    @Body() body: AcceptActionItemDto,
+  ): Promise<ActionItemResponse> {
+    const result = await this.acceptActionItem.execute(
+      scope,
+      parseMeetingId(meetingId),
+      parseActionItemId(itemId),
+      {
+        title: body.title,
+        description: body.description,
+        priority: body.priority,
+        dueAt:
+          body.dueAt === undefined ? undefined : body.dueAt === null ? null : new Date(body.dueAt),
+      },
+    );
+    if (result.isErr()) throw result.unwrapErr();
+    return toActionItemResponse(result.unwrap());
+  }
+
+  @Post(':meetingId/action-items/:itemId/discard')
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: 'meetingId', format: 'uuid' })
+  @ApiParam({ name: 'itemId', format: 'uuid' })
+  @ApiOperation({ summary: 'Discard an action item. It can still be accepted later.' })
+  @ApiResponse({ status: 200, type: ActionItemResponse })
+  @ApiResponse({ status: 409, description: 'The item was already accepted.' })
+  async discard(
+    @Scope() scope: WorkspaceScope,
+    @Param('meetingId') meetingId: string,
+    @Param('itemId') itemId: string,
+  ): Promise<ActionItemResponse> {
+    const result = await this.discardActionItem.execute(
+      scope,
+      parseMeetingId(meetingId),
+      parseActionItemId(itemId),
+    );
+    if (result.isErr()) throw result.unwrapErr();
+    return toActionItemResponse(result.unwrap());
   }
 
   @Delete(':meetingId')
@@ -261,6 +356,30 @@ const toResponse = (meeting: Meeting): MeetingResponse => ({
   detectedLanguage: meeting.detectedLanguage,
   durationMs: meeting.durationMs,
   segmentCount: meeting.segmentCount,
+  hasTranscript: meeting.hasTranscript,
+  summary: meeting.summary,
+  keyPoints: meeting.keyPoints,
   uploadedAt: meeting.uploadedAt.toISOString(),
   transcribedAt: meeting.transcribedAt?.toISOString() ?? null,
+  summarisedAt: meeting.summarisedAt?.toISOString() ?? null,
+});
+
+const parseActionItemId = (value: string): ActionItemId => {
+  if (!isUuid(value)) {
+    throw new ValidationError('itemId must be a UUID', 'request.invalid_action_item_id');
+  }
+  return ActionItemId(value);
+};
+
+const toActionItemResponse = (item: ActionItem): ActionItemResponse => ({
+  id: item.id,
+  meetingId: item.meetingId,
+  position: item.position,
+  description: item.description,
+  assigneeName: item.assigneeName,
+  dueHint: item.dueHint,
+  sourceStartMs: item.sourceStartMs,
+  status: item.status,
+  taskId: item.taskId,
+  resolvedAt: item.resolvedAt?.toISOString() ?? null,
 });

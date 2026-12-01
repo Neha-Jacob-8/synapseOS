@@ -169,8 +169,9 @@ export class SearchIndexingWorker implements OnApplicationBootstrap, OnModuleDes
       return;
     }
     // Not searchable until there is a transcript, for the same reason as
-    // documents before extraction.
-    if (meeting.status !== 'READY') return;
+    // documents before extraction. From then on it is, whatever the summary
+    // stage is doing.
+    if (meeting.transcribedAt === null) return;
 
     const segments = await this.prisma.transcriptSegment.findMany({
       where: { meetingId },
@@ -180,14 +181,16 @@ export class SearchIndexingWorker implements OnApplicationBootstrap, OnModuleDes
     const transcript = segments
       .map((segment) => (segment.speaker === null ? segment.text : `${segment.speaker}: ${segment.text}`))
       .join('\n');
-    if (transcript.trim() === '') return;
+    if (transcript.trim() === '' && meeting.summary === null) return;
 
     await this.indexEntity.upsert({
       entityType: 'MEETING',
       entityId: meeting.id,
       ownerId: meeting.ownerId,
       title: meeting.title,
-      content: [meeting.title, transcript].join('\n\n'),
+      // The summary first: it is the densest statement of what the meeting was
+      // about, as with documents.
+      content: [meeting.title, meeting.summary ?? '', transcript].filter((part) => part !== '').join('\n\n'),
       sourceUpdatedAt: meeting.updatedAt,
     });
   }

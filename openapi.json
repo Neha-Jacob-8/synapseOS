@@ -1417,8 +1417,10 @@
                 "enum": [
                   "AWAITING_UPLOAD",
                   "TRANSCRIBING",
+                  "SUMMARISING",
                   "READY",
-                  "FAILED_TRANSCRIPTION"
+                  "FAILED_TRANSCRIPTION",
+                  "FAILED_SUMMARY"
                 ]
               }
             }
@@ -1671,6 +1673,7 @@
     },
     "/api/v1/meetings/{meetingId}/retry": {
       "post": {
+        "description": "From FAILED_TRANSCRIPTION re-runs transcription; from FAILED_SUMMARY re-runs only the summary, keeping the transcript.",
         "operationId": "Meetings_retry",
         "parameters": [
           {
@@ -1703,7 +1706,154 @@
             "access-token": []
           }
         ],
-        "summary": "Re-run transcription after a failure",
+        "summary": "Re-run the failed stage",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
+    "/api/v1/meetings/{meetingId}/action-items": {
+      "get": {
+        "description": "Empty until the summary stage completes.",
+        "operationId": "Meetings_actionItems",
+        "parameters": [
+          {
+            "name": "meetingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionItemListResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "List the action items found in a meeting",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
+    "/api/v1/meetings/{meetingId}/action-items/{itemId}/accept": {
+      "post": {
+        "description": "Optionally edit the task first: every body field is optional, and an empty body accepts the item as proposed. The task is always created in the meeting owner's workspace, whatever name the item mentions. Safe to repeat after a network error: a second accept never creates a second task.",
+        "operationId": "Meetings_accept",
+        "parameters": [
+          {
+            "name": "meetingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "itemId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptActionItemDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionItemResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The item was already accepted."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Accept an action item, creating a task from it",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
+    "/api/v1/meetings/{meetingId}/action-items/{itemId}/discard": {
+      "post": {
+        "operationId": "Meetings_discard",
+        "parameters": [
+          {
+            "name": "meetingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "itemId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionItemResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The item was already accepted."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Discard an action item. It can still be accepted later.",
         "tags": [
           "meetings"
         ]
@@ -2605,10 +2755,12 @@
             "enum": [
               "AWAITING_UPLOAD",
               "TRANSCRIBING",
+              "SUMMARISING",
               "READY",
-              "FAILED_TRANSCRIPTION"
+              "FAILED_TRANSCRIPTION",
+              "FAILED_SUMMARY"
             ],
-            "description": "AWAITING_UPLOAD until the recording arrives, then TRANSCRIBING → READY. Poll while `isProcessing` is true; a long recording takes minutes."
+            "description": "AWAITING_UPLOAD until the recording arrives, then TRANSCRIBING → SUMMARISING → READY. Poll while `isProcessing` is true; a long recording takes minutes. The transcript is readable from SUMMARISING onward, and stays readable if only the summary fails (FAILED_SUMMARY)."
           },
           "isProcessing": {
             "type": "boolean"
@@ -2636,11 +2788,32 @@
             "type": "number",
             "nullable": true
           },
+          "hasTranscript": {
+            "type": "boolean",
+            "description": "True once the transcript can be fetched."
+          },
+          "summary": {
+            "type": "string",
+            "nullable": true,
+            "description": "Null until the summary stage completes."
+          },
+          "keyPoints": {
+            "nullable": true,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "uploadedAt": {
             "type": "string",
             "format": "date-time"
           },
           "transcribedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "summarisedAt": {
             "type": "string",
             "nullable": true,
             "format": "date-time"
@@ -2661,8 +2834,12 @@
           "detectedLanguage",
           "durationMs",
           "segmentCount",
+          "hasTranscript",
+          "summary",
+          "keyPoints",
           "uploadedAt",
-          "transcribedAt"
+          "transcribedAt",
+          "summarisedAt"
         ]
       },
       "MeetingPageResponse": {
@@ -2776,6 +2953,118 @@
             "nullable": true,
             "format": "date-time",
             "description": "Send null to clear."
+          }
+        }
+      },
+      "ActionItemResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "meetingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "position": {
+            "type": "number",
+            "description": "Order within the meeting, from 0."
+          },
+          "description": {
+            "type": "string",
+            "description": "The work, as proposed by the model."
+          },
+          "assigneeName": {
+            "type": "string",
+            "nullable": true,
+            "description": "The name the transcript attached to the work. Shown for context only: accepting the item always creates the task in the meeting owner's own workspace."
+          },
+          "dueHint": {
+            "type": "string",
+            "nullable": true,
+            "description": "The deadline as said, e.g. \"by Friday\"."
+          },
+          "sourceStartMs": {
+            "type": "number",
+            "nullable": true,
+            "description": "Milliseconds into the recording where it was said, for jump-to-timestamp."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PROPOSED",
+              "ACCEPTED",
+              "DISCARDED"
+            ],
+            "description": "PROPOSED awaits a decision. ACCEPTED stays ACCEPTED even if the task is later deleted (taskId then becomes null). A DISCARDED item can still be accepted."
+          },
+          "taskId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "resolvedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "meetingId",
+          "position",
+          "description",
+          "assigneeName",
+          "dueHint",
+          "sourceStartMs",
+          "status",
+          "taskId",
+          "resolvedAt"
+        ]
+      },
+      "ActionItemListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActionItemResponse"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "AcceptActionItemDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Task title. Defaults to the action item text."
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 10000,
+            "description": "Task description. Defaults to where the item came from; null for none."
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "URGENT"
+            ]
+          },
+          "dueAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
           }
         }
       },

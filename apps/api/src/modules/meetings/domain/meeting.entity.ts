@@ -14,8 +14,10 @@ import { validateAudioSize, type SupportedAudioMimeType } from './audio-format';
 export const MEETING_STATUSES = [
   'AWAITING_UPLOAD',
   'TRANSCRIBING',
+  'SUMMARISING',
   'READY',
   'FAILED_TRANSCRIPTION',
+  'FAILED_SUMMARY',
 ] as const;
 
 export type MeetingStatus = (typeof MEETING_STATUSES)[number];
@@ -31,6 +33,25 @@ export const MAX_TITLE_LENGTH = 200;
  */
 export class MeetingTranscriptionRequested extends DomainEvent {
   readonly eventName = 'meetings.transcription_requested';
+
+  constructor(
+    readonly meetingId: MeetingId,
+    readonly ownerId: UserId,
+    occurredAt: Date,
+  ) {
+    super({ occurredAt });
+  }
+}
+
+/**
+ * The transcript is stored; summarise it and extract action items (6b).
+ *
+ * Emitted when transcription completes and on a retry of a failed summary. An
+ * event rather than the worker enqueueing directly, so the next stage is
+ * queued in the same transaction that stored the transcript.
+ */
+export class MeetingSummaryRequested extends DomainEvent {
+  readonly eventName = 'meetings.summary_requested';
 
   constructor(
     readonly meetingId: MeetingId,
@@ -69,8 +90,11 @@ export interface MeetingSnapshot {
   readonly detectedLanguage: string | null;
   readonly durationMs: number | null;
   readonly segmentCount: number | null;
+  readonly summary: string | null;
+  readonly keyPoints: string[] | null;
   readonly uploadedAt: Date;
   readonly transcribedAt: Date | null;
+  readonly summarisedAt: Date | null;
 }
 
 /**
@@ -80,9 +104,9 @@ export interface MeetingSnapshot {
  * output before the next begins (§3.2), and `AWAITING_UPLOAD` covers the window
  * where the row exists but the presigned upload has not landed.
  *
- * The owner is the UPLOADER, and that is load-bearing beyond scoping: Phase 6b
- * turns action items into tasks owned by this user and nobody else, whatever
- * names the transcript mentions (§1.3 invariant 2).
+ * The owner is the UPLOADER, and that is load-bearing beyond scoping: action
+ * items become tasks owned by this user and nobody else, whatever names the
+ * transcript mentions (§1.3 invariant 2).
  *
  * The transcript itself is not held here. It can run to thousands of segments,
  * and almost nothing that loads a meeting needs them — so they are persisted
@@ -104,8 +128,11 @@ export class Meeting extends AggregateRoot {
     private _detectedLanguage: string | null,
     private _durationMs: number | null,
     private _segmentCount: number | null,
+    private _summary: string | null,
+    private _keyPoints: string[] | null,
     readonly uploadedAt: Date,
     private _transcribedAt: Date | null,
+    private _summarisedAt: Date | null,
   ) {
     super();
   }
@@ -134,13 +161,28 @@ export class Meeting extends AggregateRoot {
   get transcribedAt(): Date | null {
     return this._transcribedAt;
   }
-
-  get isProcessing(): boolean {
-    return this._status === 'TRANSCRIBING';
+  get summary(): string | null {
+    return this._summary;
+  }
+  get keyPoints(): string[] | null {
+    return this._keyPoints;
+  }
+  get summarisedAt(): Date | null {
+    return this._summarisedAt;
   }
 
+  get isProcessing(): boolean {
+    return this._status === 'TRANSCRIBING' || this._status === 'SUMMARISING';
+  }
+
+  /**
+   * The transcript is readable from the moment it is stored — a failed or
+   * pending summary must not hide it.
+   */
   get hasTranscript(): boolean {
-    return this._status === 'READY';
+    return (
+      this._status === 'SUMMARISING' || this._status === 'READY' || this._status === 'FAILED_SUMMARY'
+    );
   }
 
   static register(input: {
@@ -187,7 +229,10 @@ export class Meeting extends AggregateRoot {
         null,
         null,
         null,
+        null,
+        null,
         input.now,
+        null,
         null,
       ),
     );
@@ -209,8 +254,11 @@ export class Meeting extends AggregateRoot {
       snapshot.detectedLanguage,
       snapshot.durationMs,
       snapshot.segmentCount,
+      snapshot.summary,
+      snapshot.keyPoints,
       snapshot.uploadedAt,
       snapshot.transcribedAt,
+      snapshot.summarisedAt,
     );
   }
 
@@ -240,9 +288,31 @@ export class Meeting extends AggregateRoot {
     this._durationMs = Math.max(0, Math.round(input.durationMs));
     this._segmentCount = input.segmentCount;
     this._failureReason = null;
-    this._status = 'READY';
+    this._status = 'SUMMARISING';
     this._transcribedAt = input.now;
+    // Searchable now — nobody should wait on a summary to find what was said.
     this.recordEvent(new MeetingIndexable(this.id, this.ownerId, input.now));
+    this.recordEvent(new MeetingSummaryRequested(this.id, this.ownerId, input.now));
+  }
+
+  /**
+   * The action items are persisted alongside by the repository, like the
+   * transcript; the aggregate holds only what every read of a meeting needs.
+   */
+  completeSummary(input: { summary: string; keyPoints: string[]; now: Date }): void {
+    this._summary = input.summary;
+    this._keyPoints = input.keyPoints;
+    this._failureReason = null;
+    this._status = 'READY';
+    this._summarisedAt = input.now;
+    // Re-index: the summary is part of what gets searched.
+    this.recordEvent(new MeetingIndexable(this.id, this.ownerId, input.now));
+  }
+
+  /** Same rule as `failTranscription`: only once retrying has stopped helping. */
+  failSummary(reason: string): void {
+    this._status = 'FAILED_SUMMARY';
+    this._failureReason = reason.slice(0, 2_000);
   }
 
   /**
@@ -258,21 +328,30 @@ export class Meeting extends AggregateRoot {
     this._failureReason = reason.slice(0, 2_000);
   }
 
-  /** Re-run transcription after a failure. Queues a fresh job. */
-  retry(now: Date): Result<void, ConflictError> {
-    if (this._status !== 'FAILED_TRANSCRIPTION') {
-      return err(
-        new ConflictError(
-          `Only a failed meeting can be retried (status: ${this._status})`,
-          'meetings.not_retryable',
-        ),
-      );
+  /**
+   * Re-run the failed stage, and only that stage: a failed summary keeps its
+   * transcript, so an hour of audio is never re-transcribed for a cheap LLM
+   * call. Queues a fresh job either way.
+   */
+  retry(now: Date): Result<'TRANSCRIBE' | 'SUMMARISE', ConflictError> {
+    if (this._status === 'FAILED_TRANSCRIPTION') {
+      this._status = 'TRANSCRIBING';
+      this._failureReason = null;
+      this.recordEvent(new MeetingTranscriptionRequested(this.id, this.ownerId, now));
+      return ok('TRANSCRIBE');
     }
-
-    this._status = 'TRANSCRIBING';
-    this._failureReason = null;
-    this.recordEvent(new MeetingTranscriptionRequested(this.id, this.ownerId, now));
-    return ok(undefined);
+    if (this._status === 'FAILED_SUMMARY') {
+      this._status = 'SUMMARISING';
+      this._failureReason = null;
+      this.recordEvent(new MeetingSummaryRequested(this.id, this.ownerId, now));
+      return ok('SUMMARISE');
+    }
+    return err(
+      new ConflictError(
+        `Only a failed meeting can be retried (status: ${this._status})`,
+        'meetings.not_retryable',
+      ),
+    );
   }
 
   update(

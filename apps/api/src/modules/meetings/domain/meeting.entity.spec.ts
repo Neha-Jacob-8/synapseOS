@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { MeetingId, UserId } from '../../../shared/kernel';
 import { MAX_AUDIO_BYTES } from './audio-format';
-import { Meeting, MeetingIndexable, MeetingTranscriptionRequested } from './meeting.entity';
+import {
+  Meeting,
+  MeetingIndexable,
+  MeetingSummaryRequested,
+  MeetingTranscriptionRequested,
+} from './meeting.entity';
 import { normaliseSegments, transcriptText } from './transcript';
 
 const OWNER = UserId('44444444-4444-4444-8444-444444444444');
@@ -66,16 +71,35 @@ describe('Meeting', () => {
       expect(meeting.confirmUploaded(NOW).unwrapErr().code).toBe('meetings.already_uploaded');
     });
 
-    it('becomes READY and indexable once transcribed', () => {
+    it('is indexable and queues its summary once transcribed', () => {
       const meeting = register().unwrap();
       meeting.confirmUploaded(NOW);
       meeting.pullEvents();
 
       meeting.completeTranscription({ detectedLanguage: 'English', durationMs: 61_234.6, segmentCount: 12, now: NOW });
 
-      expect(meeting.status).toBe('READY');
+      expect(meeting.status).toBe('SUMMARISING');
+      expect(meeting.hasTranscript).toBe(true);
+      expect(meeting.isProcessing).toBe(true);
       expect(meeting.durationMs).toBe(61_235);
       expect(meeting.transcribedAt).toEqual(NOW);
+      expect(meeting.pullEvents()).toEqual([
+        expect.any(MeetingIndexable),
+        expect.any(MeetingSummaryRequested),
+      ]);
+    });
+
+    it('becomes READY, and re-indexable, once summarised', () => {
+      const meeting = register().unwrap();
+      meeting.confirmUploaded(NOW);
+      meeting.completeTranscription({ detectedLanguage: null, durationMs: 1_000, segmentCount: 1, now: NOW });
+      meeting.pullEvents();
+
+      meeting.completeSummary({ summary: 'Short.', keyPoints: ['One'], now: NOW });
+
+      expect(meeting.status).toBe('READY');
+      expect(meeting.isProcessing).toBe(false);
+      expect(meeting.summarisedAt).toEqual(NOW);
       expect(meeting.pullEvents()).toEqual([expect.any(MeetingIndexable)]);
     });
 

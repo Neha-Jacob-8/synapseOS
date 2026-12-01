@@ -74,7 +74,12 @@ export class MeetingProcessingWorker implements OnApplicationBootstrap, OnModule
     await this.connection?.quit();
   }
 
-  /** `meetings.transcription_requested`, from the outbox relay. */
+  /**
+   * Both job shapes come from the outbox relay:
+   *
+   *   `meetings.transcription_requested` — TRANSCRIBE
+   *   `meetings.summary_requested`       — SUMMARISE
+   */
   private async handle(job: Job): Promise<void> {
     const data = job.data as { aggregateId?: string; payload?: { ownerId?: string } };
 
@@ -82,15 +87,16 @@ export class MeetingProcessingWorker implements OnApplicationBootstrap, OnModule
       throw new Error(`Malformed meeting job: ${JSON.stringify(job.data).slice(0, 200)}`);
     }
 
+    const stage = job.name === 'meetings.summary_requested' ? 'SUMMARISE' : 'TRANSCRIBE';
     const outcome = await this.process.execute({
       meetingId: MeetingId(data.aggregateId),
       ownerId: UserId(data.payload.ownerId),
-      stage: 'TRANSCRIBE',
+      stage,
       // attemptsMade counts attempts already finished, so this one is the
       // last when one more would reach the limit.
       finalAttempt: job.attemptsMade + 1 >= (job.opts.attempts ?? 1),
     });
 
-    this.logger.log({ meetingId: data.aggregateId, outcome }, 'Meeting transcription job finished');
+    this.logger.log({ meetingId: data.aggregateId, stage, outcome }, 'Meeting job finished');
   }
 }
