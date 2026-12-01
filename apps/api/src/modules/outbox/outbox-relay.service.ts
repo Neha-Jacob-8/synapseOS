@@ -14,7 +14,7 @@ import { JobQueues } from '../../shared/jobs/jobs.module';
  */
 const ROUTES: Readonly<Record<string, QueueName>> = {
   'documents.ingested': QUEUE_NAMES.DOCUMENT_INGESTION,
-  'meetings.uploaded': QUEUE_NAMES.TRANSCRIPTION,
+  'meetings.transcription_requested': QUEUE_NAMES.MEETING_PROCESSING,
   // Search indexing. The producers do not know this module exists — they
   // record facts, and routing is decided here.
   'tasks.created': QUEUE_NAMES.SEARCH_INDEXING,
@@ -23,6 +23,8 @@ const ROUTES: Readonly<Record<string, QueueName>> = {
   'tasks.deleted': QUEUE_NAMES.SEARCH_INDEXING,
   'documents.indexable': QUEUE_NAMES.SEARCH_INDEXING,
   'documents.deleted': QUEUE_NAMES.SEARCH_INDEXING,
+  'meetings.indexable': QUEUE_NAMES.SEARCH_INDEXING,
+  'meetings.deleted': QUEUE_NAMES.SEARCH_INDEXING,
 };
 
 const BATCH_SIZE = 100;

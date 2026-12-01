@@ -1,0 +1,266 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { MeetingId, ValidationError, isUuid, type WorkspaceScope } from '../../../../shared/kernel';
+import { RequiresWorkspaceScope, Scope } from '../../../../shared/auth';
+import type { Meeting } from '../../domain/meeting.entity';
+import {
+  ConfirmMeetingUploadUseCase,
+  DeleteMeetingUseCase,
+  GetMeetingAudioUrlUseCase,
+  GetMeetingUseCase,
+  GetTranscriptUseCase,
+  ListMeetingsUseCase,
+  RequestMeetingUploadUseCase,
+  RetryMeetingUseCase,
+  UpdateMeetingUseCase,
+} from '../../application/use-cases/meeting.use-cases';
+import {
+  AudioUrlResponse,
+  ListMeetingsQueryDto,
+  MeetingPageResponse,
+  MeetingResponse,
+  MeetingUploadTicketResponse,
+  RequestMeetingUploadDto,
+  TranscriptResponse,
+  UpdateMeetingDto,
+} from './dto/meeting.dto';
+
+/**
+ * Meetings (Phase 6a): upload a recording, get a timestamped transcript.
+ *
+ * Upload is the same two-step flow as documents — reserve, PUT straight to
+ * storage, confirm — and every route is workspace-scoped, so HR elevated
+ * access works and is audited exactly as it is for tasks and documents.
+ */
+@ApiTags('meetings')
+@ApiBearerAuth('access-token')
+@RequiresWorkspaceScope()
+@Controller({ path: 'meetings', version: '1' })
+export class MeetingsController {
+  constructor(
+    private readonly requestUpload: RequestMeetingUploadUseCase,
+    private readonly confirmUpload: ConfirmMeetingUploadUseCase,
+    private readonly listMeetings: ListMeetingsUseCase,
+    private readonly getMeeting: GetMeetingUseCase,
+    private readonly getTranscript: GetTranscriptUseCase,
+    private readonly getAudioUrl: GetMeetingAudioUrlUseCase,
+    private readonly updateMeeting: UpdateMeetingUseCase,
+    private readonly deleteMeeting: DeleteMeetingUseCase,
+    private readonly retryMeeting: RetryMeetingUseCase,
+  ) {}
+
+  @Post('upload-url')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Step 1 — reserve a meeting and get an upload URL for the recording',
+    description:
+      'Creates the meeting in AWAITING_UPLOAD and returns a presigned PUT URL valid for one ' +
+      'hour. Content-Type and Content-Length are signed in.',
+  })
+  @ApiResponse({ status: 201, type: MeetingUploadTicketResponse })
+  @ApiResponse({ status: 400, description: 'Unsupported type, or the file exceeds the size limit.' })
+  async upload(
+    @Scope() scope: WorkspaceScope,
+    @Body() body: RequestMeetingUploadDto,
+  ): Promise<MeetingUploadTicketResponse> {
+    const result = await this.requestUpload.execute(scope, {
+      filename: body.filename,
+      mimeType: body.mimeType,
+      sizeBytes: body.sizeBytes,
+      title: body.title,
+      recordedAt: body.recordedAt === undefined ? undefined : new Date(body.recordedAt),
+      languageHint: body.language,
+    });
+    if (result.isErr()) throw result.unwrapErr();
+
+    const ticket = result.unwrap();
+    return {
+      meetingId: ticket.meetingId,
+      uploadUrl: ticket.uploadUrl,
+      expiresAt: ticket.expiresAt.toISOString(),
+    };
+  }
+
+  @Post(':meetingId/confirm')
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: 'meetingId', format: 'uuid' })
+  @ApiOperation({
+    summary: 'Step 2 — confirm the upload and start transcription',
+    description: 'Verifies the recording landed, then queues it. Poll until `isProcessing` is false.',
+  })
+  @ApiResponse({ status: 200, type: MeetingResponse })
+  @ApiResponse({ status: 409, description: 'No recording was uploaded, or it was already confirmed.' })
+  async confirm(
+    @Scope() scope: WorkspaceScope,
+    @Param('meetingId') meetingId: string,
+  ): Promise<MeetingResponse> {
+    const result = await this.confirmUpload.execute(scope, parseMeetingId(meetingId));
+    if (result.isErr()) throw result.unwrapErr();
+    return toResponse(result.unwrap());
+  }
+
+  @Get()
+  @ApiOperation({ summary: 'List meetings, most recent first' })
+  @ApiResponse({ status: 200, type: MeetingPageResponse })
+  async list(
+    @Scope() scope: WorkspaceScope,
+    @Query() query: ListMeetingsQueryDto,
+  ): Promise<MeetingPageResponse> {
+    const limit = query.limit ?? 25;
+    const offset = query.offset ?? 0;
+
+    const page = await this.listMeetings.execute(scope, {
+      ...(query.status === undefined ? {} : { status: query.status }),
+      ...(query.search === undefined ? {} : { search: query.search }),
+      limit,
+      offset,
+    });
+
+    return { items: page.items.map(toResponse), total: page.total, limit, offset };
+  }
+
+  @Get(':meetingId')
+  @ApiParam({ name: 'meetingId', format: 'uuid' })
+  @ApiOperation({ summary: 'Fetch one meeting' })
+  @ApiResponse({ status: 200, type: MeetingResponse })
+  @ApiResponse({ status: 404, description: 'No such meeting in this workspace.' })
+  async get(
+    @Scope() scope: WorkspaceScope,
+    @Param('meetingId') meetingId: string,
+  ): Promise<MeetingResponse> {
+    const result = await this.getMeeting.execute(scope, parseMeetingId(meetingId));
+    if (result.isErr()) throw result.unwrapErr();
+    return toResponse(result.unwrap());
+  }
+
+  @Get(':meetingId/transcript')
+  @ApiParam({ name: 'meetingId', format: 'uuid' })
+  @ApiOperation({
+    summary: 'The timestamped transcript',
+    description: 'Segments in order. Use `startMs` to seek the audio from /audio-url.',
+  })
+  @ApiResponse({ status: 200, type: TranscriptResponse })
+  @ApiResponse({ status: 409, description: 'Transcription has not finished.' })
+  async transcript(
+    @Scope() scope: WorkspaceScope,
+    @Param('meetingId') meetingId: string,
+  ): Promise<TranscriptResponse> {
+    const result = await this.getTranscript.execute(scope, parseMeetingId(meetingId));
+    if (result.isErr()) throw result.unwrapErr();
+
+    const { meeting, segments } = result.unwrap();
+    return {
+      meetingId: meeting.id,
+      detectedLanguage: meeting.detectedLanguage,
+      durationMs: meeting.durationMs,
+      segments: segments.map((segment) => ({
+        startMs: segment.startMs,
+        endMs: segment.endMs,
+        speaker: segment.speaker,
+        text: segment.text,
+      })),
+    };
+  }
+
+  @Get(':meetingId/audio-url')
+  @ApiParam({ name: 'meetingId', format: 'uuid' })
+  @ApiOperation({ summary: 'Get a short-lived URL for playing the recording' })
+  @ApiResponse({ status: 200, type: AudioUrlResponse })
+  async audioUrl(
+    @Scope() scope: WorkspaceScope,
+    @Param('meetingId') meetingId: string,
+  ): Promise<AudioUrlResponse> {
+    const result = await this.getAudioUrl.execute(scope, parseMeetingId(meetingId));
+    if (result.isErr()) throw result.unwrapErr();
+
+    const link = result.unwrap();
+    return { url: link.url, expiresAt: link.expiresAt.toISOString() };
+  }
+
+  @Patch(':meetingId')
+  @ApiParam({ name: 'meetingId', format: 'uuid' })
+  @ApiOperation({ summary: 'Rename a meeting or set when it took place' })
+  @ApiResponse({ status: 200, type: MeetingResponse })
+  async update(
+    @Scope() scope: WorkspaceScope,
+    @Param('meetingId') meetingId: string,
+    @Body() body: UpdateMeetingDto,
+  ): Promise<MeetingResponse> {
+    const result = await this.updateMeeting.execute(scope, parseMeetingId(meetingId), {
+      title: body.title,
+      recordedAt:
+        body.recordedAt === undefined
+          ? undefined
+          : body.recordedAt === null
+            ? null
+            : new Date(body.recordedAt),
+    });
+    if (result.isErr()) throw result.unwrapErr();
+    return toResponse(result.unwrap());
+  }
+
+  @Post(':meetingId/retry')
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: 'meetingId', format: 'uuid' })
+  @ApiOperation({ summary: 'Re-run transcription after a failure' })
+  @ApiResponse({ status: 200, type: MeetingResponse })
+  @ApiResponse({ status: 409, description: 'The meeting has not failed.' })
+  async retry(
+    @Scope() scope: WorkspaceScope,
+    @Param('meetingId') meetingId: string,
+  ): Promise<MeetingResponse> {
+    const result = await this.retryMeeting.execute(scope, parseMeetingId(meetingId));
+    if (result.isErr()) throw result.unwrapErr();
+    return toResponse(result.unwrap());
+  }
+
+  @Delete(':meetingId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiParam({ name: 'meetingId', format: 'uuid' })
+  @ApiOperation({ summary: 'Delete a meeting, its transcript, and the recording' })
+  @ApiResponse({ status: 204, description: 'Deleted.' })
+  async remove(
+    @Scope() scope: WorkspaceScope,
+    @Param('meetingId') meetingId: string,
+  ): Promise<void> {
+    const result = await this.deleteMeeting.execute(scope, parseMeetingId(meetingId));
+    if (result.isErr()) throw result.unwrapErr();
+  }
+}
+
+const parseMeetingId = (value: string): MeetingId => {
+  if (!isUuid(value)) {
+    throw new ValidationError('meetingId must be a UUID', 'request.invalid_meeting_id');
+  }
+  return MeetingId(value);
+};
+
+const toResponse = (meeting: Meeting): MeetingResponse => ({
+  id: meeting.id,
+  ownerId: meeting.ownerId,
+  title: meeting.title,
+  recordedAt: meeting.recordedAt?.toISOString() ?? null,
+  filename: meeting.filename,
+  mimeType: meeting.mimeType,
+  sizeBytes: meeting.sizeBytes,
+  status: meeting.status,
+  isProcessing: meeting.isProcessing,
+  failureReason: meeting.failureReason,
+  languageHint: meeting.languageHint,
+  detectedLanguage: meeting.detectedLanguage,
+  durationMs: meeting.durationMs,
+  segmentCount: meeting.segmentCount,
+  uploadedAt: meeting.uploadedAt.toISOString(),
+  transcribedAt: meeting.transcribedAt?.toISOString() ?? null,
+});

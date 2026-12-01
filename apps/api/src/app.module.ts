@@ -9,6 +9,7 @@ import { EmbeddingModule } from './shared/embedding/embedding.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { HealthModule } from './modules/health/health.module';
 import { DocumentsModule } from './modules/documents/documents.module';
+import { MeetingsModule } from './modules/meetings/meetings.module';
 import { OutboxModule } from './modules/outbox/outbox.module';
 import { SearchModule } from './modules/search/search.module';
 import { TasksModule } from './modules/tasks/tasks.module';
@@ -42,13 +43,13 @@ import { IdentityModule } from './modules/identity/identity.module';
     HealthModule,
     TasksModule,
     DocumentsModule,
+    MeetingsModule,
     SearchModule,
 
     // Drains outbox_events into BullMQ. Feature modules do not import it —
     // they record events, the repository writes them in the domain
     // transaction, and this publishes them (§3.2).
     OutboxModule,
-    // Phase 6: MeetingsModule
     // Phase 7: assistant sub-agents
     // Phase 8: assistant orchestrator
     // Phase 9: DashboardModule

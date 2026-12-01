@@ -1300,6 +1300,415 @@
         ]
       }
     },
+    "/api/v1/meetings/upload-url": {
+      "post": {
+        "description": "Creates the meeting in AWAITING_UPLOAD and returns a presigned PUT URL valid for one hour. Content-Type and Content-Length are signed in.",
+        "operationId": "Meetings_upload",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestMeetingUploadDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingUploadTicketResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unsupported type, or the file exceeds the size limit."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Step 1 — reserve a meeting and get an upload URL for the recording",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
+    "/api/v1/meetings/{meetingId}/confirm": {
+      "post": {
+        "description": "Verifies the recording landed, then queues it. Poll until `isProcessing` is false.",
+        "operationId": "Meetings_confirm",
+        "parameters": [
+          {
+            "name": "meetingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No recording was uploaded, or it was already confirmed."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Step 2 — confirm the upload and start transcription",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
+    "/api/v1/meetings": {
+      "get": {
+        "operationId": "Meetings_list",
+        "parameters": [
+          {
+            "name": "subjectUserId",
+            "required": false,
+            "in": "query",
+            "description": "Whose workspace to read. Defaults to the caller. Only HR may name another user, only for an active employee, and every such read is audited.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "justification",
+            "required": false,
+            "in": "query",
+            "description": "Reason for elevated access, stored on the audit entry. Ignored when reading your own workspace.",
+            "schema": {
+              "maxLength": 1000,
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "AWAITING_UPLOAD",
+                  "TRANSCRIBING",
+                  "READY",
+                  "FAILED_TRANSCRIPTION"
+                ]
+              }
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Matches the title. Use /search to search inside transcripts.",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25,
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 0,
+              "default": 0,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingPageResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "List meetings, most recent first",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
+    "/api/v1/meetings/{meetingId}": {
+      "get": {
+        "operationId": "Meetings_get",
+        "parameters": [
+          {
+            "name": "meetingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meeting in this workspace."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Fetch one meeting",
+        "tags": [
+          "meetings"
+        ]
+      },
+      "patch": {
+        "operationId": "Meetings_update",
+        "parameters": [
+          {
+            "name": "meetingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMeetingDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Rename a meeting or set when it took place",
+        "tags": [
+          "meetings"
+        ]
+      },
+      "delete": {
+        "operationId": "Meetings_remove",
+        "parameters": [
+          {
+            "name": "meetingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Delete a meeting, its transcript, and the recording",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
+    "/api/v1/meetings/{meetingId}/transcript": {
+      "get": {
+        "description": "Segments in order. Use `startMs` to seek the audio from /audio-url.",
+        "operationId": "Meetings_transcript",
+        "parameters": [
+          {
+            "name": "meetingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Transcription has not finished."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "The timestamped transcript",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
+    "/api/v1/meetings/{meetingId}/audio-url": {
+      "get": {
+        "operationId": "Meetings_audioUrl",
+        "parameters": [
+          {
+            "name": "meetingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AudioUrlResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Get a short-lived URL for playing the recording",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
+    "/api/v1/meetings/{meetingId}/retry": {
+      "post": {
+        "operationId": "Meetings_retry",
+        "parameters": [
+          {
+            "name": "meetingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The meeting has not failed."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Re-run transcription after a failure",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
     "/api/v1/search": {
       "get": {
         "description": "Searches everything by default; pass `type` to narrow to one kind. Combines full-text and vector retrieval — so \"how do I migrate the database\" finds a document titled \"Migration runbook\" that shares no exact wording with the query.",
@@ -1340,14 +1749,15 @@
             "name": "type",
             "required": false,
             "in": "query",
-            "description": "Omit to search everything. Repeat to combine: ?type=TASK&type=DOCUMENT. Meetings join this list in Phase 6.",
+            "description": "Omit to search everything. Repeat to combine: ?type=TASK&type=MEETING. MEETING hits match the title or transcript.",
             "schema": {
               "type": "array",
               "items": {
                 "type": "string",
                 "enum": [
                   "TASK",
-                  "DOCUMENT"
+                  "DOCUMENT",
+                  "MEETING"
                 ]
               }
             }
@@ -2085,6 +2495,290 @@
           "expiresAt"
         ]
       },
+      "RequestMeetingUploadDto": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400,
+            "example": "weekly-sync-2026-11-30.m4a"
+          },
+          "mimeType": {
+            "type": "string",
+            "enum": [
+              "audio/mpeg",
+              "audio/mp4",
+              "audio/x-m4a",
+              "audio/wav",
+              "audio/x-wav",
+              "audio/webm",
+              "audio/ogg",
+              "audio/flac",
+              "video/mp4",
+              "video/webm"
+            ],
+            "description": "Declared type; shapes the upload URL only. Video files are accepted and only their audio is used. A file that turns out not to contain readable audio fails transcription."
+          },
+          "sizeBytes": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 524288000,
+            "description": "Exact byte length. Signed into the upload URL."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Defaults to the filename without its extension."
+          },
+          "recordedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the meeting took place, if different from the upload time."
+          },
+          "language": {
+            "type": "string",
+            "pattern": "/^[a-z]{2,3}$/",
+            "example": "en",
+            "description": "ISO-639-1 language code. Improves accuracy and speed; omit to let the model detect it."
+          }
+        },
+        "required": [
+          "filename",
+          "mimeType",
+          "sizeBytes"
+        ]
+      },
+      "MeetingUploadTicketResponse": {
+        "type": "object",
+        "properties": {
+          "meetingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "uploadUrl": {
+            "type": "string",
+            "description": "PUT the recording here directly, with the same Content-Type and Content-Length. No Authorization header — the signature is the authorization. Valid for one hour."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "meetingId",
+          "uploadUrl",
+          "expiresAt"
+        ]
+      },
+      "MeetingResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ownerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "recordedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "AWAITING_UPLOAD",
+              "TRANSCRIBING",
+              "READY",
+              "FAILED_TRANSCRIPTION"
+            ],
+            "description": "AWAITING_UPLOAD until the recording arrives, then TRANSCRIBING → READY. Poll while `isProcessing` is true; a long recording takes minutes."
+          },
+          "isProcessing": {
+            "type": "boolean"
+          },
+          "failureReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "Safe to show the user."
+          },
+          "languageHint": {
+            "type": "string",
+            "nullable": true,
+            "description": "The language hint given at upload."
+          },
+          "detectedLanguage": {
+            "type": "string",
+            "nullable": true,
+            "description": "As reported by the model."
+          },
+          "durationMs": {
+            "type": "number",
+            "nullable": true
+          },
+          "segmentCount": {
+            "type": "number",
+            "nullable": true
+          },
+          "uploadedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "transcribedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "ownerId",
+          "title",
+          "recordedAt",
+          "filename",
+          "mimeType",
+          "sizeBytes",
+          "status",
+          "isProcessing",
+          "failureReason",
+          "languageHint",
+          "detectedLanguage",
+          "durationMs",
+          "segmentCount",
+          "uploadedAt",
+          "transcribedAt"
+        ]
+      },
+      "MeetingPageResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeetingResponse"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "offset": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ]
+      },
+      "TranscriptSegmentResponse": {
+        "type": "object",
+        "properties": {
+          "startMs": {
+            "type": "number",
+            "description": "Milliseconds from the start of the recording."
+          },
+          "endMs": {
+            "type": "number"
+          },
+          "speaker": {
+            "type": "string",
+            "nullable": true,
+            "description": "Null when the transcription provider does not identify speakers."
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "startMs",
+          "endMs",
+          "speaker",
+          "text"
+        ]
+      },
+      "TranscriptResponse": {
+        "type": "object",
+        "properties": {
+          "meetingId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "detectedLanguage": {
+            "type": "string",
+            "nullable": true
+          },
+          "durationMs": {
+            "type": "number",
+            "nullable": true
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TranscriptSegmentResponse"
+            }
+          }
+        },
+        "required": [
+          "meetingId",
+          "detectedLanguage",
+          "durationMs",
+          "segments"
+        ]
+      },
+      "AudioUrlResponse": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Short-lived. Usable as an <audio> source. Treat as a credential; do not log it."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "url",
+          "expiresAt"
+        ]
+      },
+      "UpdateMeetingDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "recordedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "Send null to clear."
+          }
+        }
+      },
       "SearchHitResponse": {
         "type": "object",
         "properties": {
@@ -2092,7 +2786,8 @@
             "type": "string",
             "enum": [
               "TASK",
-              "DOCUMENT"
+              "DOCUMENT",
+              "MEETING"
             ]
           },
           "entityId": {

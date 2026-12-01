@@ -31,7 +31,15 @@ export class TestHarness {
    * end to end today is to give it something to guard. A probe controller in
    * `test/` does that without adding a route to the product.
    */
-  static async start(extraControllers: Type<unknown>[] = []): Promise<TestHarness> {
+  /**
+   * `overrides` replace providers with test doubles — for the few ports that
+   * would otherwise call a paid third-party API (transcription). Everything
+   * else stays real.
+   */
+  static async start(
+    extraControllers: Type<unknown>[] = [],
+    overrides: readonly ProviderOverride[] = [],
+  ): Promise<TestHarness> {
     const databaseUrl = process.env['TEST_DATABASE_URL'] ?? process.env['DATABASE_URL'];
 
     /**
@@ -69,10 +77,14 @@ export class TestHarness {
       );
     }
 
-    const moduleRef = await Test.createTestingModule({
+    const builder = Test.createTestingModule({
       imports: [AppModule],
       controllers: extraControllers,
-    }).compile();
+    });
+    for (const override of overrides) {
+      builder.overrideProvider(override.provide).useValue(override.useValue);
+    }
+    const moduleRef = await builder.compile();
 
     const app = moduleRef.createNestApplication({ logger: false });
 
@@ -116,6 +128,11 @@ export class TestHarness {
   async stop(): Promise<void> {
     await this.app.close();
   }
+}
+
+export interface ProviderOverride {
+  readonly provide: abstract new (...args: never[]) => unknown;
+  readonly useValue: unknown;
 }
 
 /** Pulls the refresh cookie out of a `set-cookie` header. */
