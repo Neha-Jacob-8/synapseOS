@@ -9,6 +9,7 @@ import { EmbeddingModule } from './shared/embedding/embedding.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { HealthModule } from './modules/health/health.module';
 import { DocumentsModule } from './modules/documents/documents.module';
+import { AssistantModule } from './modules/assistant/assistant.module';
 import { MeetingsModule } from './modules/meetings/meetings.module';
 import { OutboxModule } from './modules/outbox/outbox.module';
 import { SearchModule } from './modules/search/search.module';
@@ -44,6 +45,7 @@ import { IdentityModule } from './modules/identity/identity.module';
     TasksModule,
     DocumentsModule,
     MeetingsModule,
+    AssistantModule,
     SearchModule,
 
     // Drains outbox_events into BullMQ. Feature modules do not import it —

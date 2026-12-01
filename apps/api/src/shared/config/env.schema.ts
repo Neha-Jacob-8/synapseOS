@@ -203,9 +203,35 @@ export const envSchema = z
      * supply-chain step nobody reviews.
      */
     FFMPEG_PATH: z.string().min(1).default('ffmpeg'),
+
+    /**
+     * The assistant (Phases 7–8). Same Groq key; its own model id because the
+     * agents need dependable tool calling, which not every chat model has.
+     */
+    ASSISTANT_MODEL: z.string().min(1).default('openai/gpt-oss-120b'),
+
+    /**
+     * Feature flag for the chat surface (Phase 8). Off, the chat routes answer
+     * 404 and nothing else changes — the release gate that proves the standard
+     * UI does not depend on the assistant.
+     */
+    ASSISTANT_ENABLED: boolean(true),
+
+    /**
+     * The internal harness that runs ONE sub-agent against one question
+     * (Phase 7). For development and evaluation only; refused in production.
+     */
+    ASSISTANT_HARNESS_ENABLED: boolean(false),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production') {
+      if (env.ASSISTANT_HARNESS_ENABLED) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['ASSISTANT_HARNESS_ENABLED'],
+          message: 'The single-agent harness is a development tool and must be off in production',
+        });
+      }
       if (env.CORS_ALLOWED_ORIGINS.some((origin) => origin.startsWith('http://'))) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,

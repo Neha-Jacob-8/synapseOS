@@ -1859,6 +1859,62 @@
         ]
       }
     },
+    "/api/v1/assistant/agents/{agent}/run": {
+      "post": {
+        "description": "Returns the answer, every tool call, and any proposed changes (which are NOT applied). 404 unless ASSISTANT_HARNESS_ENABLED is set; never available in production.",
+        "operationId": "AssistantHarness_run",
+        "parameters": [
+          {
+            "name": "agent",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "task",
+                "meeting",
+                "document",
+                "search"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunAgentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No model is configured."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Development only — run one sub-agent against one question",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
     "/api/v1/search": {
       "get": {
         "description": "Searches everything by default; pass `type` to narrow to one kind. Combines full-text and vector retrieval — so \"how do I migrate the database\" finds a document titled \"Migration runbook\" that shares no exact wording with the query.",
@@ -3067,6 +3123,137 @@
             "format": "date-time"
           }
         }
+      },
+      "RunAgentDto": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "example": "What is overdue this week?"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "ToolCallResponse": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "ok"
+        ]
+      },
+      "PendingActionResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "create_task",
+              "update_task_priority",
+              "complete_task"
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "description": "What will happen if the user confirms."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "summary"
+        ]
+      },
+      "TokenUsageResponse": {
+        "type": "object",
+        "properties": {
+          "promptTokens": {
+            "type": "number"
+          },
+          "completionTokens": {
+            "type": "number"
+          },
+          "cachedTokens": {
+            "type": "number",
+            "description": "Prompt tokens served from the provider cache."
+          }
+        },
+        "required": [
+          "promptTokens",
+          "completionTokens",
+          "cachedTokens"
+        ]
+      },
+      "AgentRunResponse": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "enum": [
+              "task",
+              "meeting",
+              "document",
+              "search"
+            ]
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "False on a refusal, model failure, or step limit."
+          },
+          "answer": {
+            "type": "string"
+          },
+          "toolCalls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToolCallResponse"
+            }
+          },
+          "pendingActions": {
+            "description": "Changes the agent proposed. Nothing has been changed.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingActionResponse"
+            }
+          },
+          "usage": {
+            "$ref": "#/components/schemas/TokenUsageResponse"
+          },
+          "iterations": {
+            "type": "number"
+          },
+          "durationMs": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "agent",
+          "ok",
+          "answer",
+          "toolCalls",
+          "pendingActions",
+          "usage",
+          "iterations",
+          "durationMs"
+        ]
       },
       "SearchHitResponse": {
         "type": "object",
