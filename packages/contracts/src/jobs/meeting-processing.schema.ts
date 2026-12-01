@@ -7,13 +7,13 @@ import { z } from 'zod';
  * failure-prone step; the stages after it (summary and action items, Phase 6b)
  * are cheap LLM calls. A transient error in a later stage must never
  * re-transcribe an hour of audio, so each stage persists its output and
- * enqueues the next.
+ * records the event that queues the next.
  *
  * Payloads carry IDENTIFIERS, never content: a transcript does not belong in
  * Redis, where nothing enforces workspace scope.
  */
 
-export const MEETING_STAGES = ['TRANSCRIBE'] as const;
+export const MEETING_STAGES = ['TRANSCRIBE', 'SUMMARISE'] as const;
 export type MeetingStage = (typeof MEETING_STAGES)[number];
 
 export const meetingProcessingJobSchema = z.object({

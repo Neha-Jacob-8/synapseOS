@@ -117,6 +117,7 @@ model Identity {
   documents          Document[]
   meetings           Meeting[]
   transcriptSegments TranscriptSegment[]
+  actionItems        ActionItem[]
 
   /// `SubjectDirectory.activeRoleOf` runs on every elevated authorization —
   /// i.e. on the hot path of HR requests — and filters on exactly this pair.
@@ -294,7 +295,13 @@ model Task {
   /// Nullable in THIS direction on purpose (§1.3 invariant 3): deleting a task
   /// must never delete or orphan the action item it came from. Meeting history
   /// is an audit record and does not shrink when downstream work is cleaned up.
-  createdFromActionItemId String? @map("created_from_action_item_id") @db.Uuid
+  ///
+  /// Unique, so accepting the same item twice — a double click, or a retry
+  /// after a crash between creating the task and marking the item — can never
+  /// produce two tasks.
+  createdFromActionItemId String?     @unique @map("created_from_action_item_id") @db.Uuid
+  createdFromActionItem   ActionItem? @relation("TaskFromActionItem", fields: [createdFromActionItemId], references: [id], onDelete: SetNull)
+  actionItem              ActionItem? @relation("ActionItemTask")
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -372,7 +379,7 @@ model Document {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Search (Phase 5) — hybrid keyword + semantic
+// Meetings (Phase 6)
 // ─────────────────────────────────────────────────────────────────────────────
 
 enum MeetingStatus {
@@ -380,10 +387,26 @@ enum MeetingStatus {
   /// documents.
   AWAITING_UPLOAD
   TRANSCRIBING
+  /// Transcript stored; summary and action items being generated (6b). The
+  /// transcript is already readable and searchable in this state.
+  SUMMARISING
   READY
   FAILED_TRANSCRIPTION
+  /// The transcript is fine; only the summary failed. Retry re-runs that
+  /// stage alone.
+  FAILED_SUMMARY
 
   @@map("meeting_status")
+}
+
+enum ActionItemStatus {
+  /// Extracted by the model, awaiting the uploader's decision.
+  PROPOSED
+  /// Turned into a task. Stays ACCEPTED even if that task is later deleted.
+  ACCEPTED
+  DISCARDED
+
+  @@map("action_item_status")
 }
 
 model Meeting {
@@ -414,11 +437,17 @@ model Meeting {
   durationMs       Int?    @map("duration_ms")
   segmentCount     Int?    @map("segment_count")
 
+  /// Populated by the SUMMARISE stage (6b).
+  summary   String? @db.Text
+  keyPoints Json?   @map("key_points")
+
   uploadedAt    DateTime  @default(now()) @map("uploaded_at") @db.Timestamptz(3)
   transcribedAt DateTime? @map("transcribed_at") @db.Timestamptz(3)
+  summarisedAt  DateTime? @map("summarised_at") @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  segments TranscriptSegment[]
+  segments    TranscriptSegment[]
+  actionItems ActionItem[]
 
   @@index([ownerId, status, uploadedAt])
   @@index([ownerId, uploadedAt])
@@ -450,6 +479,51 @@ model TranscriptSegment {
   @@index([ownerId, meetingId])
   @@map("transcript_segments")
 }
+
+/// A piece of follow-up work the model found in a meeting (Phase 6b).
+///
+/// The item is the meeting's RECORD of what was agreed; the task is the work.
+/// They link both ways, and both links are nullable with SET NULL, so deleting
+/// either side leaves the other intact (§1.3 invariant 3).
+model ActionItem {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  meetingId String  @map("meeting_id") @db.Uuid
+  meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  /// Denormalised (§1.3 invariant 4). Always the meeting's uploader.
+  ownerId String   @map("owner_id") @db.Uuid
+  owner   Identity @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  position      Int
+  description   String  @db.Text
+  /// The name the transcript attached to the work, if any. Informational
+  /// only: it never decides who owns the resulting task (§1.3 invariant 2).
+  assigneeName  String? @map("assignee_name") @db.VarChar(120)
+  /// The deadline as spoken ("by Friday"), not parsed into a date: "Friday"
+  /// relative to an unknown recording date is a guess.
+  dueHint       String? @map("due_hint") @db.VarChar(120)
+  /// Where in the recording it was said, for jump-to-timestamp.
+  sourceStartMs Int?    @map("source_start_ms")
+
+  status ActionItemStatus @default(PROPOSED)
+
+  taskId String? @unique @map("task_id") @db.Uuid
+  task   Task?   @relation("ActionItemTask", fields: [taskId], references: [id], onDelete: SetNull)
+
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  resolvedAt DateTime? @map("resolved_at") @db.Timestamptz(3)
+
+  createdTask Task? @relation("TaskFromActionItem")
+
+  @@unique([meetingId, position])
+  @@index([ownerId, meetingId])
+  @@map("action_items")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Search (Phase 5) — hybrid keyword + semantic
+// ─────────────────────────────────────────────────────────────────────────────
 
 enum SearchEntityType {
   TASK
