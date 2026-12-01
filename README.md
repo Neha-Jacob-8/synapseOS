@@ -15,12 +15,21 @@ Architecture and SOLID.
 
 ## Status
 
-**Phases 0–6 complete in the API.** Accounts and access control, tasks,
-document upload with background extraction and summarisation, meeting
+**All ten phases are complete in the API.** Accounts and access control,
+tasks, document upload with background extraction and summarisation, meeting
 recordings transcribed and summarised with action items you can accept into
-tasks, and hybrid (keyword + semantic) search across all of it — behind the
-`WorkspaceScope` authorization primitive, with a web client in `frontend/`.
-Next: the AI assistant layer.
+tasks, hybrid (keyword + semantic) search, a dashboard read model with task
+recommendations, and a multi-agent assistant whose changes always wait for
+your confirmation — all behind the `WorkspaceScope` authorization primitive,
+hardened, load-tested and packaged as a production image. The web client in
+`frontend/` covers the earlier phases; screens for meetings, the assistant
+and the dashboard are the remaining work.
+
+Operating it: [deployment](docs/runbooks/deployment.md) ·
+[backup & restore](docs/runbooks/backup-and-restore.md) ·
+[incidents](docs/runbooks/incidents.md) ·
+[security review](docs/security-review.md) ·
+[user guide](docs/user-guide.md)
 
 | Phase | Scope | State |
 |---|---|---|
@@ -32,9 +41,9 @@ Next: the AI assistant layer.
 | 5 | Hybrid search | ✅ API |
 | 6 | Meetings: transcription, summary, action items → tasks | ✅ API |
 | 7 | Domain sub-agents | ✅ API |
-| 8 | Chatbot orchestrator | ⬜ |
-| 9 | Dashboard & recommendations | ⬜ |
-| 10 | Hardening & release | ⬜ |
+| 8 | Chatbot orchestrator | ✅ API |
+| 9 | Dashboard & recommendations | ✅ API |
+| 10 | Hardening & release | ✅ |
 
 ---
 

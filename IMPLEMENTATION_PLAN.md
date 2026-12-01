@@ -1273,7 +1273,36 @@ internal harness only.
 
 ---
 
-### Phase 8 — Chatbot Orchestrator
+### Phase 8 — Chatbot Orchestrator ✅ SHIPPED (API)
+> **As built.** The orchestrator is an agent whose entire tool list is the four
+> `ask_*_agent` delegations; it imports no domain module (a dedicated lint rule,
+> proven by the architecture guard) and reaches specialists only through a
+> `delegate` function the use case binds to the guard's scope object. Fan-out
+> runs concurrently, capped at 4 per step and 6 per message; each delegation
+> has a 30 s timeout and a failure becomes an error result the orchestrator
+> answers around. Conversations, messages (with citations and the exact
+> delegation queries), pending actions and per-agent usage are persisted;
+> conversations bind to the (actor, subject) pair, so HR sessions are separate.
+> `POST /assistant/chat` (JSON) and `/assistant/chat/stream` (SSE progress
+> events); confirm/cancel endpoints are the only path from a proposal to a
+> change. Per-user daily token quota; admin usage dashboard with
+> delegations-per-turn. `ASSISTANT_ENABLED=false` removes the surface.
+>
+> **Exit evidence.** `assistant-chat.spec.ts` (scripted model): parallel
+> fan-out proven by a barrier that deadlocks if specialists run sequentially;
+> every sub-agent receives the guard's scope by identity; confirm-only writes
+> with a compare-and-set against double confirms; partial answers on a failed
+> specialist; caps; history reaches the orchestrator but never a specialist;
+> SSE; release gate with the flag off. Structural tests pin the tool list and
+> prove `WorkspaceScope` has no widening method. Live (`test:eval`): routing
+> **90.0% (36/40)** scored over whole turns; multi-domain reply citing both
+> domains ✓; "create tasks from my last meeting's action items" sequenced
+> meeting → task and produced two pending tasks, nothing created ✓ (first
+> run; a later run read "last" as "previous", fixed in the prompt, and the
+> re-check was blocked by the Groq free-tier daily quota — re-run it).
+> Context editing/compaction is implemented as a bounded history window
+> (20 messages / 24k characters, oldest dropped first), not provider-side.
+
 **Goal:** The user-facing chatbot: routes to sub-agents, synthesizes replies, and
 adds a chat surface **alongside** the existing UI.
 **Size:** L
@@ -1325,7 +1354,23 @@ adds a chat surface **alongside** the existing UI.
 
 ---
 
-### Phase 9 — Dashboard & Recommendations
+### Phase 9 — Dashboard & Recommendations ✅ SHIPPED (API)
+> **As built.** A `dashboard_snapshots` read model, one row per user, rebuilt
+> by a projection worker from domain events. The outbox now fans one event out
+> to several queues (search and dashboard), and failures and action-item
+> decisions got events of their own so the counts never disagree with the
+> rows. Bursts collapse: a job enqueued before the last rebuild is skipped.
+> Time-relative figures (overdue, due today/this week) are computed at read
+> time from stored due dates, so nothing goes stale at midnight.
+> Recommendations (`gpt-oss` at low effort) are cached against a fingerprint
+> of the open-task set and recomputed only when it changes, lazily on the
+> next view — never per page load, never for users who do not look.
+>
+> **Exit evidence.** `dashboard.spec.ts`: p95 **5 ms** over 50 requests with
+> 2,000 tasks, 300 documents and 100 meetings (target 300 ms); recommendations
+> computed once per task-set version across repeated views and recomputed
+> after a change; isolation, HR audit, and the model being absent.
+
 **Goal:** The landing surface that ties everything together.
 **Size:** M
 
@@ -1338,7 +1383,32 @@ adds a chat surface **alongside** the existing UI.
 
 ---
 
-### Phase 10 — Hardening & Release
+### Phase 10 — Hardening & Release ✅ SHIPPED (with two items deferred)
+> **As built.**
+> - Security review: [docs/security-review.md](docs/security-review.md) —
+>   OWASP pass, no high findings in first-party code; dependency advisories
+>   39 → 5 via pinned transitive patches, the rest assessed and tracked.
+> - Helmet moved into the shared app setup (tested), strict production CSP.
+> - Redis rate limiting: per user, per IP + email on login, a model bucket.
+> - Production image (`apps/api/Dockerfile`), migrations as a separate
+>   release step; CI builds the image, migrates from it, boots it in
+>   production mode and checks readiness and headers.
+> - Load test (`scripts/load-test.mjs`) against the production image:
+>   20 clients × 30 s → ~1,040 req/s across dashboard, search and tasks,
+>   p95 23–26 ms, zero errors.
+> - Backup/restore scripts and a **tested** restore drill (17 tables, row
+>   counts identical after restore).
+> - Runbooks: [deployment](docs/runbooks/deployment.md),
+>   [backup and restore](docs/runbooks/backup-and-restore.md),
+>   [the five likeliest incidents](docs/runbooks/incidents.md);
+>   [user guide](docs/user-guide.md).
+>
+> **Deferred, with reasons in the security review:** Postgres row-level
+> security (needs per-transaction subject context the pooled Prisma client
+> does not set; owner predicates are enforced and tested in every
+> repository) and OpenTelemetry tracing (request ids already correlate a
+> request through the outbox and workers).
+
 **Goal:** Production readiness.
 **Size:** M
 
