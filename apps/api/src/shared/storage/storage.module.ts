@@ -1,4 +1,7 @@
-import { Global, Injectable, Module } from '@nestjs/common';
+import { Global, Module } from '@nestjs/common';
+import { createWriteStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
+import type { Readable } from 'node:stream';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -8,7 +11,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { AppConfig, ConfigModule } from '../config/config.module';
-import { FileStorage } from '../kernel';
+import { AudioStorage, FileStorage } from '../kernel';
 
 /**
  * Fifteen minutes. Long enough for a slow upload on a bad connection, short
@@ -17,14 +20,20 @@ import { FileStorage } from '../kernel';
  */
 const DEFAULT_EXPIRY_SECONDS = 15 * 60;
 
-@Injectable()
-export class S3FileStorage extends FileStorage {
+/**
+ * One S3-compatible bucket.
+ *
+ * Bound to a single bucket at construction so no caller ever chooses one —
+ * see `AudioStorage` in the kernel for why that matters.
+ */
+export class S3BucketStorage extends FileStorage {
   private readonly client: S3Client;
-  private readonly bucket: string;
 
-  constructor(config: AppConfig) {
+  constructor(
+    config: AppConfig,
+    private readonly bucket: string,
+  ) {
     super();
-    this.bucket = config.get('STORAGE_BUCKET_DOCUMENTS');
     this.client = new S3Client({
       endpoint: config.get('STORAGE_ENDPOINT'),
       region: config.get('STORAGE_REGION'),
@@ -95,6 +104,18 @@ export class S3FileStorage extends FileStorage {
     return { url, expiresAt: new Date(Date.now() + expiresIn * 1000) };
   }
 
+  async downloadToFile(key: string, destinationPath: string): Promise<void> {
+    const response = await this.client.send(
+      new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+    );
+    if (response.Body === undefined) {
+      throw new Error(`Object ${key} has no body`);
+    }
+    // Streamed, never buffered: the whole point of this method is objects
+    // too large to hold in memory.
+    await pipeline(response.Body as Readable, createWriteStream(destinationPath));
+  }
+
   async download(key: string): Promise<Buffer> {
     const response = await this.client.send(
       new GetObjectCommand({ Bucket: this.bucket, Key: key }),
@@ -132,7 +153,21 @@ export class S3FileStorage extends FileStorage {
 @Global()
 @Module({
   imports: [ConfigModule],
-  providers: [{ provide: FileStorage, useClass: S3FileStorage }],
-  exports: [FileStorage],
+  providers: [
+    {
+      provide: FileStorage,
+      useFactory: (config: AppConfig): FileStorage =>
+        new S3BucketStorage(config, config.get('STORAGE_BUCKET_DOCUMENTS')),
+      inject: [AppConfig],
+    },
+    {
+      provide: AudioStorage,
+      // AudioStorage adds no members, so the same adapter satisfies it.
+      useFactory: (config: AppConfig): AudioStorage =>
+        new S3BucketStorage(config, config.get('STORAGE_BUCKET_AUDIO')),
+      inject: [AppConfig],
+    },
+  ],
+  exports: [FileStorage, AudioStorage],
 })
 export class StorageModule {}

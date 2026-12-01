@@ -46,8 +46,26 @@ export abstract class FileStorage {
    */
   abstract download(key: string): Promise<Buffer>;
 
+  /**
+   * Stream the object to a local file.
+   *
+   * For objects too large to hold in memory — a meeting recording can be
+   * hundreds of megabytes, and the transcoder reads from disk anyway.
+   */
+  abstract downloadToFile(key: string, destinationPath: string): Promise<void>;
+
   /** Confirms the client actually uploaded, and reports what arrived. */
   abstract head(key: string): Promise<{ exists: boolean; sizeBytes: number; contentType?: string }>;
 
   abstract delete(key: string): Promise<void>;
 }
+
+/**
+ * The same port, bound to the meeting-audio bucket.
+ *
+ * A separate token rather than a `bucket` argument on every call: a use case
+ * that can name a bucket can name the wrong one, and recordings — the most
+ * sensitive content in the system — belong in a bucket whose access policy
+ * and retention can be set independently of documents.
+ */
+export abstract class AudioStorage extends FileStorage {}
