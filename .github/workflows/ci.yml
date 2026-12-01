@@ -102,6 +102,11 @@ jobs:
             mc mb --ignore-existing local/synapseos-documents &&
             mc mb --ignore-existing local/synapseos-audio"
 
+      # Meeting audio is normalised and chunked by ffmpeg. The chunker's tests
+      # run the real binary and are only skipped outside CI, so it must be here.
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
