@@ -1,3 +1,4 @@
+import helmet from 'helmet';
 import { ValidationPipe, VersioningType, type INestApplication } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
 import { ProblemDetailsFilter } from './shared/http/problem-details.filter';
@@ -30,6 +31,26 @@ export const configureApp = (
     corsOrigins: readonly string[];
   },
 ): void => {
+  /**
+   * Security headers (Phase 10), applied here rather than in main.ts so the
+   * test harness — which builds the app through this same function — proves
+   * they are present. The API serves JSON only, so the production CSP is the
+   * strictest possible: nothing may load from a response. Swagger UI (only
+   * when internal errors are exposed, i.e. outside production) needs inline
+   * script and style, so CSP is off there.
+   */
+  app.use(
+    helmet({
+      contentSecurityPolicy: options.exposeInternalErrors
+        ? false
+        : { useDefaults: false, directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },
+      crossOriginEmbedderPolicy: false,
+      crossOriginResourcePolicy: { policy: 'same-site' },
+      strictTransportSecurity: { maxAge: 31_536_000, includeSubDomains: true },
+      referrerPolicy: { policy: 'no-referrer' },
+    }),
+  );
+
   app.setGlobalPrefix('api', { exclude: ['health', 'health/ready'] });
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
 

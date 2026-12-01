@@ -2,7 +2,6 @@ import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { SwaggerModule } from '@nestjs/swagger';
 import { Logger } from 'nestjs-pino';
-import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { configureApp } from './app.setup';
 import { AppConfig } from './shared/config/config.module';
@@ -25,14 +24,7 @@ async function bootstrap(): Promise<void> {
     corsOrigins: config.get('CORS_ALLOWED_ORIGINS'),
   });
 
-  app.use(
-    helmet({
-      // Swagger UI needs inline styles/scripts; the API itself serves no HTML.
-      contentSecurityPolicy: config.isProduction ? undefined : false,
-      crossOriginEmbedderPolicy: false,
-    }),
-  );
-
+  // Security headers are applied in configureApp, so tests exercise them too.
 
   app.enableShutdownHooks();
 

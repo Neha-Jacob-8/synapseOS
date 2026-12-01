@@ -1859,6 +1859,361 @@
         ]
       }
     },
+    "/api/v1/dashboard": {
+      "get": {
+        "description": "Task counts, upcoming tasks, recent meetings and documents, and pipeline status — from a precomputed read model, so this is fast enough to load on every visit.",
+        "operationId": "Dashboard_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "The workspace overview",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/v1/dashboard/recommendations": {
+      "get": {
+        "description": "Up to three open tasks with a short reason each. Computed by a model only when the open tasks have changed since the last suggestion; otherwise served from cache. Load it separately from the dashboard — it can take a few seconds when it has to recompute.",
+        "operationId": "Dashboard_recommend",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "What to work on next",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/api/v1/assistant/chat": {
+      "post": {
+        "description": "Starts a conversation when `conversationId` is omitted. The reply cites the records it drew on; proposed changes come back as pending actions that do nothing until confirmed. Prefer /assistant/chat/stream in a UI — a turn can take several seconds.",
+        "operationId": "Assistant_chat",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMessageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatTurnResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown conversation, or the assistant is disabled."
+          },
+          "429": {
+            "description": "Daily assistant limit reached."
+          },
+          "503": {
+            "description": "No model is configured."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Send a message and wait for the reply",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/assistant/chat/stream": {
+      "post": {
+        "description": "Events: `conversation` { conversationId } first; `delegation_started` { agent, query } and `delegation_finished` { agent, ok, durationMs } as specialists are consulted; then `reply` with the same body as POST /assistant/chat, or `error` { code, detail }. Problems found before the stream opens (validation, 404, 429, 503) are ordinary HTTP errors.",
+        "operationId": "Assistant_stream",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMessageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "An event stream."
+          },
+          "201": {
+            "description": ""
+          },
+          "404": {
+            "description": "Unknown conversation, or the assistant is disabled."
+          },
+          "429": {
+            "description": "Daily assistant limit reached."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Send a message and stream progress (Server-Sent Events)",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/assistant/conversations": {
+      "get": {
+        "operationId": "Assistant_conversations",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationListResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "List conversations for this workspace, most recent first",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/assistant/conversations/{conversationId}": {
+      "get": {
+        "operationId": "Assistant_conversation",
+        "parameters": [
+          {
+            "name": "conversationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDetailResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Get a conversation with its messages and proposed changes",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "delete": {
+        "operationId": "Assistant_remove",
+        "parameters": [
+          {
+            "name": "conversationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Delete a conversation",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/assistant/pending-actions/{actionId}/confirm": {
+      "post": {
+        "description": "Runs under this request's scope, which must match the conversation that proposed it. Status becomes CONFIRMED with { taskId }, or FAILED with { error }.",
+        "operationId": "Assistant_confirm",
+        "parameters": [
+          {
+            "name": "actionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredPendingActionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already confirmed or cancelled."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Confirm a change the assistant proposed — the only way it takes effect",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/assistant/pending-actions/{actionId}/cancel": {
+      "post": {
+        "operationId": "Assistant_cancel",
+        "parameters": [
+          {
+            "name": "actionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredPendingActionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already confirmed or cancelled."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Cancel a proposed change",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/assistant/usage": {
+      "get": {
+        "operationId": "AssistantUsage_get",
+        "parameters": [
+          {
+            "name": "days",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 90,
+              "default": 7,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantUsageResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Assistant usage per agent, and delegations per turn",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
     "/api/v1/assistant/agents/{agent}/run": {
       "post": {
         "description": "Returns the answer, every tool call, and any proposed changes (which are NOT applied). 404 unless ASSISTANT_HARNESS_ENABLED is set; never available in production.",
@@ -3123,6 +3478,603 @@
             "format": "date-time"
           }
         }
+      },
+      "TaskCountsResponse": {
+        "type": "object",
+        "properties": {
+          "open": {
+            "type": "number"
+          },
+          "inProgress": {
+            "type": "number"
+          },
+          "overdue": {
+            "type": "number"
+          },
+          "dueToday": {
+            "type": "number",
+            "description": "Due between now and the end of today (UTC)."
+          },
+          "dueThisWeek": {
+            "type": "number",
+            "description": "Due in the next 7 days."
+          },
+          "completedThisWeek": {
+            "type": "number",
+            "description": "Completed in the last 7 days."
+          }
+        },
+        "required": [
+          "open",
+          "inProgress",
+          "overdue",
+          "dueToday",
+          "dueThisWeek",
+          "completedThisWeek"
+        ]
+      },
+      "UpcomingTaskResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "TODO",
+              "IN_PROGRESS"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "URGENT"
+            ]
+          },
+          "dueAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "overdue": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "priority",
+          "dueAt",
+          "overdue"
+        ]
+      },
+      "RecentMeetingResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "heldAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it was recorded, else uploaded."
+          },
+          "undecidedActionItems": {
+            "type": "number",
+            "description": "Action items still awaiting accept or discard."
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "heldAt",
+          "undecidedActionItems"
+        ]
+      },
+      "RecentDocumentResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "uploadedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "status",
+          "uploadedAt"
+        ]
+      },
+      "PipelineCountsResponse": {
+        "type": "object",
+        "properties": {
+          "documents": {
+            "type": "number"
+          },
+          "meetings": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "documents",
+          "meetings"
+        ]
+      },
+      "DashboardResponse": {
+        "type": "object",
+        "properties": {
+          "tasks": {
+            "$ref": "#/components/schemas/TaskCountsResponse"
+          },
+          "upcomingTasks": {
+            "description": "Up to five open tasks, soonest due first; undated tasks last.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UpcomingTaskResponse"
+            }
+          },
+          "recentMeetings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecentMeetingResponse"
+            }
+          },
+          "recentDocuments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecentDocumentResponse"
+            }
+          },
+          "undecidedActionItems": {
+            "type": "number",
+            "description": "Meeting action items awaiting a decision, across all meetings."
+          },
+          "processing": {
+            "description": "Uploads still being processed.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PipelineCountsResponse"
+              }
+            ]
+          },
+          "failed": {
+            "description": "Uploads whose processing failed.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PipelineCountsResponse"
+              }
+            ]
+          },
+          "refreshedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the read model was last rebuilt. Updates arrive within seconds of a change."
+          }
+        },
+        "required": [
+          "tasks",
+          "upcomingTasks",
+          "recentMeetings",
+          "recentDocuments",
+          "undecidedActionItems",
+          "processing",
+          "failed",
+          "refreshedAt"
+        ]
+      },
+      "RecommendationResponse": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId",
+          "title",
+          "reason"
+        ]
+      },
+      "RecommendationsResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "empty",
+              "unavailable"
+            ],
+            "description": "`empty`: no open tasks. `unavailable`: no model configured, or it failed — show nothing."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecommendationResponse"
+            }
+          },
+          "generatedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "True when served from cache: suggestions are recomputed only when the open tasks change."
+          }
+        },
+        "required": [
+          "status",
+          "items",
+          "generatedAt",
+          "cached"
+        ]
+      },
+      "SendMessageDto": {
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Continue this conversation. Omit to start a new one."
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "example": "Summarise my last meeting and show related open tasks."
+          }
+        },
+        "required": [
+          "message"
+        ]
+      },
+      "CitationResponse": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "TASK",
+              "MEETING",
+              "DOCUMENT"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "title"
+        ]
+      },
+      "DelegationResponse": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "enum": [
+              "task",
+              "meeting",
+              "document",
+              "search"
+            ]
+          },
+          "query": {
+            "type": "string",
+            "description": "The exact question the specialist received."
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "durationMs": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "agent",
+          "query",
+          "ok",
+          "durationMs"
+        ]
+      },
+      "ChatMessageResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "ASSISTANT"
+            ]
+          },
+          "content": {
+            "type": "string"
+          },
+          "citations": {
+            "description": "Records the answer drew on.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CitationResponse"
+            }
+          },
+          "delegations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DelegationResponse"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "content",
+          "citations",
+          "delegations",
+          "createdAt"
+        ]
+      },
+      "StoredPendingActionResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "create_task",
+              "update_task_priority",
+              "complete_task"
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "description": "What confirming will do, in words."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "CONFIRMED",
+              "CANCELLED",
+              "FAILED"
+            ]
+          },
+          "result": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true,
+            "description": "After confirming: { taskId } on success, { error } on failure."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolvedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "summary",
+          "status",
+          "result",
+          "createdAt",
+          "resolvedAt"
+        ]
+      },
+      "ChatTurnResponse": {
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reply": {
+            "$ref": "#/components/schemas/ChatMessageResponse"
+          },
+          "pendingActions": {
+            "description": "Changes proposed in this turn. Nothing changes until each is confirmed.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoredPendingActionResponse"
+            }
+          }
+        },
+        "required": [
+          "conversationId",
+          "reply",
+          "pendingActions"
+        ]
+      },
+      "ConversationResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "subjectUserId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Whose workspace it reads."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "subjectUserId",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "ConversationListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConversationResponse"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ConversationDetailResponse": {
+        "type": "object",
+        "properties": {
+          "conversation": {
+            "$ref": "#/components/schemas/ConversationResponse"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatMessageResponse"
+            }
+          },
+          "pendingActions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoredPendingActionResponse"
+            }
+          }
+        },
+        "required": [
+          "conversation",
+          "messages",
+          "pendingActions"
+        ]
+      },
+      "AgentUsageResponse": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "orchestrator, task, meeting, document or search."
+          },
+          "runs": {
+            "type": "number"
+          },
+          "failures": {
+            "type": "number"
+          },
+          "promptTokens": {
+            "type": "number"
+          },
+          "completionTokens": {
+            "type": "number"
+          },
+          "cachedTokens": {
+            "type": "number"
+          },
+          "averageDurationMs": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "agent",
+          "runs",
+          "failures",
+          "promptTokens",
+          "completionTokens",
+          "cachedTokens",
+          "averageDurationMs"
+        ]
+      },
+      "AssistantUsageResponse": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "number"
+          },
+          "turns": {
+            "type": "number",
+            "description": "User turns answered."
+          },
+          "averageDelegationsPerTurn": {
+            "type": "number",
+            "description": "Average specialists consulted per turn. A rising value is the earliest sign of routing drift."
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentUsageResponse"
+            }
+          }
+        },
+        "required": [
+          "days",
+          "turns",
+          "averageDelegationsPerTurn",
+          "agents"
+        ]
       },
       "RunAgentDto": {
         "type": "object",
