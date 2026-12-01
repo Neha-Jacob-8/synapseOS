@@ -83,16 +83,20 @@ export class DocumentIngestionWorker implements OnApplicationBootstrap, OnModule
   }
 
   /**
-   * Two job shapes arrive on this queue:
+   * Three job shapes arrive on this queue:
    *
-   *   `documents.ingested`  — from the outbox relay, meaning EXTRACT
-   *   `documents.summarise` — enqueued by this worker after a good extraction
+   *   `documents.ingested`        — from the outbox relay, meaning EXTRACT
+   *   `documents.retry_requested` — from the outbox relay, carrying the stage
+   *   `documents.summarise`       — enqueued by this worker after a good extraction
    *
    * The relay publishes generically; it knows nothing about documents, so the
    * stage is decided here rather than by the producer.
    */
   private async handle(job: Job): Promise<void> {
-    const data = job.data as { aggregateId?: string; payload?: { ownerId?: string } };
+    const data = job.data as {
+      aggregateId?: string;
+      payload?: { ownerId?: string; stage?: string };
+    };
 
     if (typeof data.aggregateId !== 'string' || typeof data.payload?.ownerId !== 'string') {
       // Malformed beyond recovery. Throwing would retry five times and then
@@ -102,26 +106,39 @@ export class DocumentIngestionWorker implements OnApplicationBootstrap, OnModule
 
     const documentId = DocumentId(data.aggregateId);
     const ownerId = UserId(data.payload.ownerId);
+    const stage =
+      job.name === 'documents.summarise' ||
+      (job.name === 'documents.retry_requested' && data.payload.stage === 'SUMMARISE')
+        ? 'SUMMARISE'
+        : 'EXTRACT';
 
-    if (job.name === 'documents.summarise') {
-      await this.process.execute({ documentId, ownerId, stage: 'SUMMARISE' });
-      return;
-    }
-
-    const extracted = await this.process.execute({ documentId, ownerId, stage: 'EXTRACT' });
+    const outcome = await this.process.execute({
+      documentId,
+      ownerId,
+      stage,
+      // attemptsMade counts attempts already finished, so this one is the
+      // last when one more would reach the limit.
+      finalAttempt: job.attemptsMade + 1 >= (job.opts.attempts ?? 1),
+    });
 
     /**
      * Summarisation is enqueued as a SEPARATE job rather than chained inline.
      * That is the whole point of staging: a failed summary retries one API call
-     * instead of re-parsing the file. The job id makes the enqueue idempotent,
-     * so a redelivered EXTRACT cannot queue a second summary.
+     * instead of re-parsing the file.
+     *
+     * The id is derived from THIS job's id. A redelivered EXTRACT has the same
+     * id, so it collapses into the summary already queued; a retried
+     * extraction arrives as a new job, so it gets a new summary. Keying on the
+     * document alone looked equivalent and was not: BullMQ keeps failed jobs
+     * for a week, so a document whose first summary failed could never be
+     * summarised again after an extraction retry.
      */
-    if (extracted === 'done') {
+    if (stage === 'EXTRACT' && outcome === 'done') {
       await this.queues.enqueue(
         QUEUE_NAMES.DOCUMENT_INGESTION,
         'documents.summarise',
         { aggregateId: documentId, payload: { ownerId, stage: 'SUMMARISE' } },
-        { jobId: documentJobId(documentId, 'SUMMARISE') },
+        { jobId: `${documentJobId(documentId, 'SUMMARISE')}-${job.id ?? 'direct'}` },
       );
     }
   }

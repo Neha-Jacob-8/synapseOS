@@ -53,6 +53,26 @@ export class DocumentIndexable extends DomainEvent {
   }
 }
 
+/**
+ * A failed stage is to be run again.
+ *
+ * A retry has to be an event, not just a status change: nothing polls for
+ * documents sitting in EXTRACTING, so without a fresh outbox row — and with it
+ * a fresh job — a retried document would wait forever.
+ */
+export class DocumentRetryRequested extends DomainEvent {
+  readonly eventName = 'documents.retry_requested';
+
+  constructor(
+    readonly documentId: DocumentId,
+    readonly ownerId: UserId,
+    readonly stage: 'EXTRACT' | 'SUMMARISE',
+    occurredAt: Date,
+  ) {
+    super({ occurredAt });
+  }
+}
+
 export interface DocumentSnapshot {
   readonly id: DocumentId;
   readonly ownerId: UserId;
@@ -255,6 +275,10 @@ export class Document extends AggregateRoot {
    * The reason is stored so the UI can say what went wrong rather than
    * "processing failed" — an encrypted PDF and a transient API error need
    * different actions from the person who uploaded it.
+   *
+   * Called only once retrying has stopped being worthwhile. A document shown
+   * as FAILED while the queue is still retrying it would also make the queue's
+   * next attempt skip it, since each stage runs only from its own status.
    */
   failStage(stage: 'EXTRACT' | 'SUMMARISE', reason: string): void {
     this._status = stage === 'EXTRACT' ? 'FAILED_EXTRACTION' : 'FAILED_SUMMARY';
@@ -266,23 +290,26 @@ export class Document extends AggregateRoot {
    * summary goes back to SUMMARISING with the extracted text intact, so the
    * expensive work is not repeated.
    */
-  retry(): Result<'EXTRACT' | 'SUMMARISE', ConflictError> {
+  retry(now: Date): Result<'EXTRACT' | 'SUMMARISE', ConflictError> {
+    let stage: 'EXTRACT' | 'SUMMARISE';
     if (this._status === 'FAILED_EXTRACTION') {
       this._status = 'EXTRACTING';
-      this._failureReason = null;
-      return ok('EXTRACT');
-    }
-    if (this._status === 'FAILED_SUMMARY') {
+      stage = 'EXTRACT';
+    } else if (this._status === 'FAILED_SUMMARY') {
       this._status = 'SUMMARISING';
-      this._failureReason = null;
-      return ok('SUMMARISE');
+      stage = 'SUMMARISE';
+    } else {
+      return err(
+        new ConflictError(
+          `Only a failed document can be retried (status: ${this._status})`,
+          'documents.not_retryable',
+        ),
+      );
     }
-    return err(
-      new ConflictError(
-        `Only a failed document can be retried (status: ${this._status})`,
-        'documents.not_retryable',
-      ),
-    );
+
+    this._failureReason = null;
+    this.recordEvent(new DocumentRetryRequested(this.id, this.ownerId, stage, now));
+    return ok(stage);
   }
 }
 

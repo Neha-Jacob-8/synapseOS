@@ -1,5 +1,7 @@
 import { Algorithm, hash } from '@node-rs/argon2';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { ProcessDocumentStageUseCase } from '../../src/modules/documents/application/use-cases/document.use-cases';
+import { DocumentId, UserId } from '../../src/shared/kernel';
 import { TestHarness } from './harness';
 
 /**
@@ -284,6 +286,44 @@ describe('Phase 4 — Documents', () => {
       // The previously valid URL now resolves to nothing.
       expect((await fetch(link.body.url)).ok).toBe(false);
     });
+  });
+
+  it('a retry of a failed document queues a fresh job that the worker actually runs', async () => {
+    // Whitespace only: extraction fails permanently, with no API involved.
+    const documentId = await uploadDocument(employee, 'blank.txt', Buffer.from('   \n\n   '));
+    const auth = { Authorization: `Bearer ${employee.accessToken}` };
+    await harness.http.post(`${API}/documents/${documentId}/confirm`).set(auth).expect(200);
+
+    const extract = () =>
+      harness.app.get(ProcessDocumentStageUseCase).execute({
+        documentId: DocumentId(documentId),
+        ownerId: UserId(employee.userId),
+        stage: 'EXTRACT',
+        finalAttempt: false,
+      });
+
+    expect(await extract()).toBe('failed');
+    const failed = await harness.http.get(`${API}/documents/${documentId}`).set(auth);
+    expect(failed.body).toMatchObject({ status: 'FAILED_EXTRACTION', failureReason: 'This file is empty' });
+
+    const retried = await harness.http.post(`${API}/documents/${documentId}/retry`).set(auth);
+    expect(retried.status).toBe(200);
+    expect(retried.body.status).toBe('EXTRACTING');
+
+    // The bug this guards: retry used to change the status and record no
+    // event, so nothing was queued and the document sat in EXTRACTING forever.
+    const events = await harness.prisma.outboxEvent.findMany({
+      where: { aggregateId: documentId },
+      orderBy: { occurredAt: 'asc' },
+    });
+    expect(events.map((event) => event.eventName)).toEqual([
+      'documents.ingested',
+      'documents.retry_requested',
+    ]);
+    expect(events[1]?.payload).toMatchObject({ stage: 'EXTRACT', ownerId: employee.userId });
+
+    // And the stage runs again rather than skipping.
+    expect(await extract()).toBe('failed');
   });
 
   it('refuses to retry a document that has not failed', async () => {

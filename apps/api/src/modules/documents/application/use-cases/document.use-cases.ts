@@ -242,13 +242,18 @@ export class DeleteDocumentUseCase {
 
 @Injectable()
 export class RetryDocumentUseCase {
-  constructor(private readonly documents: DocumentRepository) {}
+  constructor(
+    private readonly documents: DocumentRepository,
+    private readonly clock: Clock,
+  ) {}
 
   async execute(scope: WorkspaceScope, id: DocumentId): Promise<Result<Document, DomainError>> {
     const document = await this.documents.findById(scope, id);
     if (document === null) return err(new NotFoundError('Document', 'documents.not_found'));
 
-    const stage = document.retry();
+    // Records DocumentRetryRequested; saving writes it to the outbox, which
+    // is what actually puts the stage back on the queue.
+    const stage = document.retry(this.clock.now());
     if (stage.isErr()) return err(stage.unwrapErr());
 
     await this.documents.save(scope, document);
@@ -289,7 +294,9 @@ export class ProcessDocumentStageUseCase {
     documentId: DocumentId;
     ownerId: UserId;
     stage: 'EXTRACT' | 'SUMMARISE';
-  }): Promise<'done' | 'skipped'> {
+    /** True when the queue will not try this job again after a failure. */
+    finalAttempt: boolean;
+  }): Promise<'done' | 'skipped' | 'failed'> {
     const document = await this.documents.findForWorker(input.documentId, input.ownerId);
 
     if (document === null) {
@@ -302,16 +309,19 @@ export class ProcessDocumentStageUseCase {
 
     if (input.stage === 'EXTRACT') {
       if (document.status !== 'EXTRACTING') return 'skipped';
-      await this.extract(document);
-      return 'done';
+      return this.extract(document, input.finalAttempt);
     }
 
     if (document.status !== 'SUMMARISING') return 'skipped';
-    await this.summarise(document);
-    return 'done';
+    return this.summarise(document, input.finalAttempt);
   }
 
-  private async extract(document: Document): Promise<void> {
+  /**
+   * A failure leaves the document in its stage status — so the queue's next
+   * attempt picks it up — unless retrying cannot help or this was the last
+   * attempt. Marking it FAILED any earlier made every automatic retry skip it.
+   */
+  private async extract(document: Document, finalAttempt: boolean): Promise<'done' | 'failed'> {
     try {
       const bytes = await this.storage.download(document.storageKey);
       const extractor = this.extractors.find((candidate) => candidate.supports(document.mimeType));
@@ -329,26 +339,29 @@ export class ProcessDocumentStageUseCase {
         now: this.clock.now(),
       });
     } catch (error) {
-      const failed = error instanceof ExtractionFailed;
-      document.failStage('EXTRACT', failed ? error.message : 'Could not read the file');
-      await this.documents.saveFromWorker(document);
+      const known = error instanceof ExtractionFailed;
+      const retryable = !known || error.retryable;
 
-      // Rethrow only when a retry could plausibly help. An encrypted PDF will
-      // still be encrypted in eighty seconds; five attempts just delays telling
-      // the user something they have to act on.
-      if (!failed || error.retryable) throw error;
-      return;
+      // An encrypted PDF will still be encrypted in eighty seconds; only a
+      // failure that could clear goes back to the queue.
+      if (retryable && !finalAttempt) throw error;
+
+      document.failStage('EXTRACT', known ? error.message : 'Could not read the file');
+      await this.documents.saveFromWorker(document);
+      if (!known) this.logger.error({ err: error, documentId: document.id }, 'Extraction failed');
+      return 'failed';
     }
 
     await this.documents.saveFromWorker(document);
+    return 'done';
   }
 
-  private async summarise(document: Document): Promise<void> {
+  private async summarise(document: Document, finalAttempt: boolean): Promise<'done' | 'failed'> {
     if (!this.summariser.isAvailable) {
+      // Not retryable: no amount of backoff conjures an API key.
       document.failStage('SUMMARISE', 'Summarisation is not configured on this deployment');
       await this.documents.saveFromWorker(document);
-      // Not retryable: no amount of backoff conjures an API key.
-      return;
+      return 'failed';
     }
 
     try {
@@ -358,15 +371,18 @@ export class ProcessDocumentStageUseCase {
       });
       document.completeSummary({ ...result, now: this.clock.now() });
     } catch (error) {
+      // Rate limits and timeouts dominate here, and those do clear.
+      if (!finalAttempt) throw error;
+
       document.failStage(
         'SUMMARISE',
         error instanceof Error ? error.message : 'Summarisation failed',
       );
       await this.documents.saveFromWorker(document);
-      // Rate limits and timeouts dominate here, and those do clear.
-      throw error;
+      return 'failed';
     }
 
     await this.documents.saveFromWorker(document);
+    return 'done';
   }
 }
