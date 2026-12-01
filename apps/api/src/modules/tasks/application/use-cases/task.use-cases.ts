@@ -35,6 +35,12 @@ export interface CreateTaskInput {
   readonly description?: string | null;
   readonly priority?: TaskPriority;
   readonly dueAt?: Date | null;
+  /**
+   * Set when the task is accepted from a meeting action item (Phase 6b). Makes
+   * creation idempotent: if this workspace already has a task from that item,
+   * it is returned instead of a second one being created.
+   */
+  readonly createdFromActionItemId?: string;
 }
 
 export interface UpdateTaskInput {
@@ -54,6 +60,13 @@ export class CreateTaskUseCase {
   ) {}
 
   async execute(scope: WorkspaceScope, input: CreateTaskInput): Promise<Result<Task, DomainError>> {
+    if (input.createdFromActionItemId !== undefined) {
+      // A previous attempt created the task and then failed before the
+      // caller recorded it. Hand that task back rather than duplicating it.
+      const existing = await this.tasks.findByActionItem(scope, input.createdFromActionItemId);
+      if (existing !== null) return ok(existing);
+    }
+
     /**
      * The owner comes from the SCOPE, never from the request body. There is no
      * `ownerId` field on the create DTO, so "create a task for someone else"
@@ -67,6 +80,7 @@ export class CreateTaskUseCase {
       description: input.description ?? null,
       ...(input.priority === undefined ? {} : { priority: input.priority }),
       dueAt: input.dueAt ?? null,
+      createdFromActionItemId: input.createdFromActionItemId ?? null,
       now: this.clock.now(),
     });
 

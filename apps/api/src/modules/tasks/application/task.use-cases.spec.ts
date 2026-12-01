@@ -53,6 +53,14 @@ class InMemoryTaskRepository extends TaskRepository {
     return task !== undefined && this.owned(scope, task) ? task : null;
   }
 
+  async findByActionItem(scope: WorkspaceScope, actionItemId: string): Promise<Task | null> {
+    return (
+      [...this.rows.values()].find(
+        (task) => this.owned(scope, task) && task.createdFromActionItemId === actionItemId,
+      ) ?? null
+    );
+  }
+
   async search(scope: WorkspaceScope, query: TaskQuery): Promise<TaskPage> {
     const items = [...this.rows.values()].filter((task) => this.owned(scope, task));
     return { items: items.slice(query.offset, query.offset + query.limit), total: items.length };

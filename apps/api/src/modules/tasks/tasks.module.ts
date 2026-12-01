@@ -25,6 +25,13 @@ import { TasksController } from './interface/http/tasks.controller';
  * collaborators `WorkspaceScopeGuard` needs — likewise. This module therefore
  * declares only what it owns, which is the test that the boundaries are real.
  */
+/**
+ * The module's published contract, importable by other modules (§2.3). Phase
+ * 6b accepts meeting action items into tasks through `CreateTaskUseCase`.
+ */
+export { CreateTaskUseCase, type CreateTaskInput } from './application/use-cases/task.use-cases';
+export { TASK_PRIORITIES, type Task, type TaskPriority } from './domain/task.entity';
+
 @Module({
   controllers: [TasksController],
   providers: [

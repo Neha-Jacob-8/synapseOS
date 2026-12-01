@@ -52,7 +52,14 @@ export abstract class TaskRepository {
 
   abstract search(scope: WorkspaceScope, query: TaskQuery): Promise<TaskPage>;
 
+  /**
+   * Throws `ConflictError` when another task was already created from the
+   * same action item — the unique index is what settles a double submit.
+   */
   abstract save(scope: WorkspaceScope, task: Task): Promise<void>;
+
+  /** The task this workspace created from a meeting action item, if any. */
+  abstract findByActionItem(scope: WorkspaceScope, actionItemId: string): Promise<Task | null>;
 
   /**
    * Returns false when the task does not exist WITHIN THE SCOPE — which is the

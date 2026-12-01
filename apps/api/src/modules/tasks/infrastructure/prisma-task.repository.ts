@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, type Task as TaskRow } from '@prisma/client';
-import { TaskId, UserId, type WorkspaceScope } from '../../../shared/kernel';
+import { ConflictError, TaskId, UserId, type WorkspaceScope } from '../../../shared/kernel';
 import { RequestContextService } from '../../../shared/request-context/request-context.module';
 import { PrismaService } from '../../../shared/persistence/prisma.service';
 import { Task, type TaskStatus, TASK_STATUSES } from '../domain/task.entity';
@@ -24,6 +24,12 @@ const toTask = (row: TaskRow): Task =>
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   });
+
+/** The columns a save writes on both create and update. */
+type TaskColumns = Pick<
+  TaskRow,
+  'title' | 'description' | 'status' | 'priority' | 'dueAt' | 'completedAt' | 'updatedAt'
+>;
 
 @Injectable()
 export class PrismaTaskRepository extends TaskRepository {
@@ -50,6 +56,13 @@ export class PrismaTaskRepository extends TaskRepository {
     // rather than a check performed after the row comes back. Fetch-then-check
     // works until someone forgets the check.
     const row = await this.prisma.task.findFirst({ where: { id, ...this.owned(scope) } });
+    return row === null ? null : toTask(row);
+  }
+
+  async findByActionItem(scope: WorkspaceScope, actionItemId: string): Promise<Task | null> {
+    const row = await this.prisma.task.findFirst({
+      where: { createdFromActionItemId: actionItemId, ...this.owned(scope) },
+    });
     return row === null ? null : toTask(row);
   }
 
@@ -121,7 +134,7 @@ export class PrismaTaskRepository extends TaskRepository {
   async save(scope: WorkspaceScope, task: Task): Promise<void> {
     const events = task.pullEvents();
 
-    const data = {
+    const data: TaskColumns = {
       title: task.title,
       description: task.description,
       status: task.status,
@@ -131,6 +144,31 @@ export class PrismaTaskRepository extends TaskRepository {
       updatedAt: task.updatedAt,
     };
 
+    try {
+      await this.writeWithEvents(scope, task, events, data);
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002' &&
+        // Postgres reports the column or the constraint name, depending on
+        // the Prisma version; both contain the column.
+        /created_from_action_item_id|createdFromActionItemId/.test(String(error.meta?.['target']))
+      ) {
+        throw new ConflictError(
+          'A task was already created from this action item',
+          'tasks.action_item_already_linked',
+        );
+      }
+      throw error;
+    }
+  }
+
+  private async writeWithEvents(
+    scope: WorkspaceScope,
+    task: Task,
+    events: ReturnType<Task['pullEvents']>,
+    data: TaskColumns,
+  ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await tx.task.upsert({
         // The owner is part of the create payload and never part of an update,
