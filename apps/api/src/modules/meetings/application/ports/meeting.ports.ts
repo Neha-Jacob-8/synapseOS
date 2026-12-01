@@ -1,0 +1,89 @@
+import { type MeetingId, type UserId, type WorkspaceScope } from '../../../../shared/kernel';
+import type { Meeting, MeetingStatus } from '../../domain/meeting.entity';
+import type { TranscriptSegment } from '../../domain/transcript';
+
+export interface MeetingQuery {
+  readonly status?: readonly MeetingStatus[];
+  /** Matches the title. Transcript text is searched through `/search`. */
+  readonly search?: string;
+  readonly limit: number;
+  readonly offset: number;
+}
+
+export interface MeetingPage {
+  readonly items: readonly Meeting[];
+  readonly total: number;
+}
+
+/**
+ * Persistence port — scope-first, like every repository (§3.1).
+ *
+ * The transcript is written and read through this port too, but separately
+ * from the aggregate: thousands of segments have no business being loaded to
+ * rename a meeting.
+ */
+export abstract class MeetingRepository {
+  abstract findById(scope: WorkspaceScope, id: MeetingId): Promise<Meeting | null>;
+  abstract search(scope: WorkspaceScope, query: MeetingQuery): Promise<MeetingPage>;
+  abstract save(scope: WorkspaceScope, meeting: Meeting): Promise<void>;
+  abstract delete(scope: WorkspaceScope, id: MeetingId): Promise<boolean>;
+
+  /** Ordered segments, or null when no such meeting exists in this scope. */
+  abstract findTranscript(
+    scope: WorkspaceScope,
+    id: MeetingId,
+  ): Promise<readonly TranscriptSegment[] | null>;
+
+  /** The worker's read path — (id, owner) from the job payload. See DocumentRepository. */
+  abstract findForWorker(id: MeetingId, ownerId: UserId): Promise<Meeting | null>;
+
+  /**
+   * The worker's write path. When `transcript` is given it REPLACES any
+   * existing segments, in the same transaction as the meeting row — so a
+   * redelivered job cannot leave a transcript with every segment twice.
+   */
+  abstract saveFromWorker(
+    meeting: Meeting,
+    transcript?: readonly TranscriptSegment[],
+  ): Promise<void>;
+}
+
+export interface TranscriptionResult {
+  /** As the provider reports it (e.g. "English"); null when it does not say. */
+  readonly detectedLanguage: string | null;
+  readonly durationMs: number;
+  readonly segments: readonly TranscriptSegment[];
+}
+
+/**
+ * Speech to text.
+ *
+ * Takes the storage key rather than bytes: a recording can be hundreds of
+ * megabytes, and how it gets from storage to the model — streamed to disk,
+ * transcoded, chunked — is the adapter's business. The use case only decides
+ * what to do with the result or the failure.
+ */
+export abstract class Transcriber {
+  abstract get isAvailable(): boolean;
+  abstract transcribe(input: {
+    storageKey: string;
+    mimeType: string;
+    languageHint: string | null;
+  }): Promise<TranscriptionResult>;
+}
+
+export class TranscriptionFailed extends Error {
+  constructor(
+    /** Shown to the uploader, so it says what to do rather than what broke. */
+    message: string,
+    /**
+     * False when another attempt cannot help: a file that is not audio, a
+     * recording over the length limit, a rejected API key. Retrying those just
+     * delays telling the uploader.
+     */
+    readonly retryable: boolean,
+  ) {
+    super(message);
+    this.name = 'TranscriptionFailed';
+  }
+}
