@@ -131,8 +131,15 @@ export class TestHarness {
    * reject a perfectly good token and look like an auth bug.
    */
   async reset(): Promise<void> {
+    // Every table, discovered rather than listed. A hardcoded list relied on
+    // CASCADE from `identities` to reach the rest, and silently skipped any
+    // table with no foreign key to it — assistant usage rows leaked between
+    // tests until this changed.
+    const tables = await this.prisma.$queryRawUnsafe<Array<{ tablename: string }>>(
+      "SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename <> '_prisma_migrations'",
+    );
     await this.prisma.$executeRawUnsafe(
-      'TRUNCATE TABLE audit_entries, sessions, password_credentials, identities, outbox_events, search_index_entries RESTART IDENTITY CASCADE',
+      `TRUNCATE TABLE ${tables.map(({ tablename }) => `"${tablename}"`).join(', ')} RESTART IDENTITY CASCADE`,
     );
     await this.redis.flushdb();
   }

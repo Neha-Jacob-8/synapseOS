@@ -110,7 +110,8 @@ describe('Meeting', () => {
 
       expect(meeting.retry(NOW).unwrapErr().code).toBe('meetings.not_retryable');
 
-      meeting.failTranscription('Not audio');
+      meeting.failTranscription('Not audio', NOW);
+      meeting.pullEvents();
       expect(meeting.retry(NOW).isOk()).toBe(true);
       expect(meeting.status).toBe('TRANSCRIBING');
       expect(meeting.failureReason).toBeNull();

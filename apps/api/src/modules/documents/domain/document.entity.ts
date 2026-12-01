@@ -73,6 +73,19 @@ export class DocumentRetryRequested extends DomainEvent {
   }
 }
 
+/** A stage failed for good. Only the dashboard listens: it counts failures. */
+export class DocumentFailed extends DomainEvent {
+  readonly eventName = 'documents.failed';
+
+  constructor(
+    readonly documentId: DocumentId,
+    readonly ownerId: UserId,
+    occurredAt: Date,
+  ) {
+    super({ occurredAt });
+  }
+}
+
 export interface DocumentSnapshot {
   readonly id: DocumentId;
   readonly ownerId: UserId;
@@ -280,9 +293,10 @@ export class Document extends AggregateRoot {
    * as FAILED while the queue is still retrying it would also make the queue's
    * next attempt skip it, since each stage runs only from its own status.
    */
-  failStage(stage: 'EXTRACT' | 'SUMMARISE', reason: string): void {
+  failStage(stage: 'EXTRACT' | 'SUMMARISE', reason: string, now: Date): void {
     this._status = stage === 'EXTRACT' ? 'FAILED_EXTRACTION' : 'FAILED_SUMMARY';
     this._failureReason = reason.slice(0, 2_000);
+    this.recordEvent(new DocumentFailed(this.id, this.ownerId, now));
   }
 
   /**

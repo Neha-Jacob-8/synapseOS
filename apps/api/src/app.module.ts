@@ -10,6 +10,7 @@ import { AuditModule } from './modules/audit/audit.module';
 import { HealthModule } from './modules/health/health.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { AssistantModule } from './modules/assistant/assistant.module';
+import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { MeetingsModule } from './modules/meetings/meetings.module';
 import { OutboxModule } from './modules/outbox/outbox.module';
 import { SearchModule } from './modules/search/search.module';
@@ -45,6 +46,7 @@ import { IdentityModule } from './modules/identity/identity.module';
     TasksModule,
     DocumentsModule,
     MeetingsModule,
+    DashboardModule,
     AssistantModule,
     SearchModule,
 

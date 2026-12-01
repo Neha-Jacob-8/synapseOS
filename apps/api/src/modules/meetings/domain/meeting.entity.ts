@@ -62,6 +62,19 @@ export class MeetingSummaryRequested extends DomainEvent {
   }
 }
 
+/** A stage failed for good. Only the dashboard listens: it counts failures. */
+export class MeetingFailed extends DomainEvent {
+  readonly eventName = 'meetings.failed';
+
+  constructor(
+    readonly meetingId: MeetingId,
+    readonly ownerId: UserId,
+    occurredAt: Date,
+  ) {
+    super({ occurredAt });
+  }
+}
+
 /** The meeting has a transcript, or a new title, worth (re)indexing. */
 export class MeetingIndexable extends DomainEvent {
   readonly eventName = 'meetings.indexable';
@@ -310,9 +323,10 @@ export class Meeting extends AggregateRoot {
   }
 
   /** Same rule as `failTranscription`: only once retrying has stopped helping. */
-  failSummary(reason: string): void {
+  failSummary(reason: string, now: Date): void {
     this._status = 'FAILED_SUMMARY';
     this._failureReason = reason.slice(0, 2_000);
+    this.recordEvent(new MeetingFailed(this.id, this.ownerId, now));
   }
 
   /**
@@ -323,9 +337,10 @@ export class Meeting extends AggregateRoot {
    * shows FAILED while the queue is still quietly retrying it would invite a
    * manual retry that races the automatic one.
    */
-  failTranscription(reason: string): void {
+  failTranscription(reason: string, now: Date): void {
     this._status = 'FAILED_TRANSCRIPTION';
     this._failureReason = reason.slice(0, 2_000);
+    this.recordEvent(new MeetingFailed(this.id, this.ownerId, now));
   }
 
   /**

@@ -346,7 +346,7 @@ export class ProcessDocumentStageUseCase {
       // failure that could clear goes back to the queue.
       if (retryable && !finalAttempt) throw error;
 
-      document.failStage('EXTRACT', known ? error.message : 'Could not read the file');
+      document.failStage('EXTRACT', known ? error.message : 'Could not read the file', this.clock.now());
       await this.documents.saveFromWorker(document);
       if (!known) this.logger.error({ err: error, documentId: document.id }, 'Extraction failed');
       return 'failed';
@@ -359,7 +359,7 @@ export class ProcessDocumentStageUseCase {
   private async summarise(document: Document, finalAttempt: boolean): Promise<'done' | 'failed'> {
     if (!this.summariser.isAvailable) {
       // Not retryable: no amount of backoff conjures an API key.
-      document.failStage('SUMMARISE', 'Summarisation is not configured on this deployment');
+      document.failStage('SUMMARISE', 'Summarisation is not configured on this deployment', this.clock.now());
       await this.documents.saveFromWorker(document);
       return 'failed';
     }
@@ -377,6 +377,7 @@ export class ProcessDocumentStageUseCase {
       document.failStage(
         'SUMMARISE',
         error instanceof Error ? error.message : 'Summarisation failed',
+        this.clock.now(),
       );
       await this.documents.saveFromWorker(document);
       return 'failed';

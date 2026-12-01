@@ -318,9 +318,10 @@ describe('Phase 4 — Documents', () => {
     });
     expect(events.map((event) => event.eventName)).toEqual([
       'documents.ingested',
+      'documents.failed',
       'documents.retry_requested',
     ]);
-    expect(events[1]?.payload).toMatchObject({ stage: 'EXTRACT', ownerId: employee.userId });
+    expect(events[2]?.payload).toMatchObject({ stage: 'EXTRACT', ownerId: employee.userId });
 
     // And the stage runs again rather than skipping.
     expect(await extract()).toBe('failed');

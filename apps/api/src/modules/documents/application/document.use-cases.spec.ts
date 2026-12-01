@@ -213,7 +213,7 @@ describe('Document.retry', () => {
     if (stage === 'SUMMARISE') {
       document.completeExtraction({ text: 'text', contentHash: 'hash', now: NOW });
     }
-    document.failStage(stage, 'boom');
+    document.failStage(stage, 'boom', NOW);
     document.pullEvents();
     return document;
   };

@@ -8,6 +8,7 @@ import {
   type WorkspaceScope,
 } from '../../../shared/kernel';
 import { PrismaService } from '../../../shared/persistence/prisma.service';
+import { RequestContextService } from '../../../shared/request-context/request-context.module';
 import { ActionItem } from '../domain/action-item.entity';
 import { ActionItemRepository } from '../application/ports/meeting.ports';
 
@@ -34,7 +35,10 @@ const toActionItem = (row: ActionItemRow): ActionItem =>
  */
 @Injectable()
 export class PrismaActionItemRepository extends ActionItemRepository {
-  constructor(private readonly prisma: PrismaService) {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly context: RequestContextService,
+  ) {
     super();
   }
 
@@ -66,12 +70,27 @@ export class PrismaActionItemRepository extends ActionItemRepository {
     return row === null ? null : toActionItem(row);
   }
 
-  /** Only the decision changes after creation; the proposal itself is a record. */
+  /**
+   * Only the decision changes after creation; the proposal itself is a record.
+   * The resolution event rides in the same transaction — the dashboard counts
+   * undecided items, and a count that can disagree with the rows is wrong.
+   */
   async save(scope: WorkspaceScope, item: ActionItem): Promise<void> {
     item.pullEvents();
-    await this.prisma.actionItem.updateMany({
-      where: { id: item.id, ownerId: scope.subjectUserId },
-      data: { status: item.status, taskId: item.taskId, resolvedAt: item.resolvedAt },
-    });
+    await this.prisma.$transaction([
+      this.prisma.actionItem.updateMany({
+        where: { id: item.id, ownerId: scope.subjectUserId },
+        data: { status: item.status, taskId: item.taskId, resolvedAt: item.resolvedAt },
+      }),
+      this.prisma.outboxEvent.create({
+        data: {
+          eventName: 'meetings.action_item_resolved',
+          aggregateType: 'Meeting',
+          aggregateId: item.meetingId,
+          payload: { meetingId: item.meetingId, actionItemId: item.id, ownerId: scope.subjectUserId },
+          correlationId: this.context.correlationId ?? null,
+        },
+      }),
+    ]);
   }
 }

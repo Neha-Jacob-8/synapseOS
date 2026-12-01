@@ -12,21 +12,25 @@ import { JobQueues } from '../../shared/jobs/jobs.module';
  * nothing to notice. Unrouted events are logged and marked handled so the
  * relay does not spin on them forever.
  */
-const ROUTES: Readonly<Record<string, QueueName>> = {
-  'documents.ingested': QUEUE_NAMES.DOCUMENT_INGESTION,
-  'documents.retry_requested': QUEUE_NAMES.DOCUMENT_INGESTION,
-  'meetings.transcription_requested': QUEUE_NAMES.MEETING_PROCESSING,
-  'meetings.summary_requested': QUEUE_NAMES.MEETING_PROCESSING,
-  // Search indexing. The producers do not know this module exists — they
-  // record facts, and routing is decided here.
-  'tasks.created': QUEUE_NAMES.SEARCH_INDEXING,
-  'tasks.changed': QUEUE_NAMES.SEARCH_INDEXING,
-  'tasks.completed': QUEUE_NAMES.SEARCH_INDEXING,
-  'tasks.deleted': QUEUE_NAMES.SEARCH_INDEXING,
-  'documents.indexable': QUEUE_NAMES.SEARCH_INDEXING,
-  'documents.deleted': QUEUE_NAMES.SEARCH_INDEXING,
-  'meetings.indexable': QUEUE_NAMES.SEARCH_INDEXING,
-  'meetings.deleted': QUEUE_NAMES.SEARCH_INDEXING,
+const ROUTES: Readonly<Record<string, readonly QueueName[]>> = {
+  'documents.ingested': [QUEUE_NAMES.DOCUMENT_INGESTION, QUEUE_NAMES.DASHBOARD_PROJECTION],
+  'documents.retry_requested': [QUEUE_NAMES.DOCUMENT_INGESTION, QUEUE_NAMES.DASHBOARD_PROJECTION],
+  'meetings.transcription_requested': [QUEUE_NAMES.MEETING_PROCESSING, QUEUE_NAMES.DASHBOARD_PROJECTION],
+  'meetings.summary_requested': [QUEUE_NAMES.MEETING_PROCESSING, QUEUE_NAMES.DASHBOARD_PROJECTION],
+  // Search indexing and the dashboard. The producers do not know either
+  // exists — they record facts, and routing is decided here.
+  'tasks.created': [QUEUE_NAMES.SEARCH_INDEXING, QUEUE_NAMES.DASHBOARD_PROJECTION],
+  'tasks.changed': [QUEUE_NAMES.SEARCH_INDEXING, QUEUE_NAMES.DASHBOARD_PROJECTION],
+  'tasks.completed': [QUEUE_NAMES.SEARCH_INDEXING, QUEUE_NAMES.DASHBOARD_PROJECTION],
+  'tasks.deleted': [QUEUE_NAMES.SEARCH_INDEXING, QUEUE_NAMES.DASHBOARD_PROJECTION],
+  'documents.indexable': [QUEUE_NAMES.SEARCH_INDEXING, QUEUE_NAMES.DASHBOARD_PROJECTION],
+  'documents.deleted': [QUEUE_NAMES.SEARCH_INDEXING, QUEUE_NAMES.DASHBOARD_PROJECTION],
+  'meetings.indexable': [QUEUE_NAMES.SEARCH_INDEXING, QUEUE_NAMES.DASHBOARD_PROJECTION],
+  'meetings.deleted': [QUEUE_NAMES.SEARCH_INDEXING, QUEUE_NAMES.DASHBOARD_PROJECTION],
+  // Status changes only the dashboard cares about.
+  'documents.failed': [QUEUE_NAMES.DASHBOARD_PROJECTION],
+  'meetings.failed': [QUEUE_NAMES.DASHBOARD_PROJECTION],
+  'meetings.action_item_resolved': [QUEUE_NAMES.DASHBOARD_PROJECTION],
 };
 
 const BATCH_SIZE = 100;
@@ -109,9 +113,9 @@ export class OutboxRelay implements OnApplicationBootstrap, OnModuleDestroy {
       let published = 0;
 
       for (const event of pending) {
-        const queue = ROUTES[event.eventName];
+        const queues = ROUTES[event.eventName];
 
-        if (queue === undefined) {
+        if (queues === undefined) {
           this.logger.warn(
             { eventName: event.eventName, id: event.id },
             'Outbox event has no queue route; marking handled so the relay does not spin on it',
@@ -121,6 +125,9 @@ export class OutboxRelay implements OnApplicationBootstrap, OnModuleDestroy {
         }
 
         try {
+          // Fan-out. Each queue gets the same job id, so after a partial
+          // failure the retry collapses into the jobs that already landed.
+          for (const queue of queues) {
           await this.queues.enqueue(
             queue,
             event.eventName,
@@ -142,6 +149,7 @@ export class OutboxRelay implements OnApplicationBootstrap, OnModuleDestroy {
              */
             { jobId: `outbox-${event.id}` },
           );
+          }
 
           await this.markPublished(event.id);
           published += 1;

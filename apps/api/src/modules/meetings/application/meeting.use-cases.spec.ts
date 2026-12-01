@@ -345,7 +345,8 @@ describe('ProcessMeetingStageUseCase — summary stage', () => {
 
   it('a retry of a failed summary re-runs only the summary', () => {
     const meeting = transcribed();
-    meeting.failSummary('boom');
+    meeting.failSummary('boom', NOW);
+    meeting.pullEvents();
 
     expect(meeting.retry(NOW).unwrap()).toBe('SUMMARISE');
     expect(meeting.status).toBe('SUMMARISING');

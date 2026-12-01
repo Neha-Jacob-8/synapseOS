@@ -332,7 +332,7 @@ export class ProcessMeetingStageUseCase {
   private async transcribe(meeting: Meeting, finalAttempt: boolean): Promise<'done' | 'failed'> {
     if (!this.transcriber.isAvailable) {
       // No amount of backoff conjures an API key.
-      meeting.failTranscription('Transcription is not configured on this deployment');
+      meeting.failTranscription('Transcription is not configured on this deployment', this.clock.now());
       await this.meetings.saveFromWorker(meeting);
       return 'failed';
     }
@@ -355,6 +355,7 @@ export class ProcessMeetingStageUseCase {
 
       meeting.failTranscription(
         known ? error.message : 'Transcription failed after several attempts. Try again later.',
+        this.clock.now(),
       );
       await this.meetings.saveFromWorker(meeting);
       if (!known) {
@@ -378,7 +379,7 @@ export class ProcessMeetingStageUseCase {
 
   private async summarise(meeting: Meeting, finalAttempt: boolean): Promise<'done' | 'failed'> {
     if (!this.summariser.isAvailable) {
-      meeting.failSummary('Summarisation is not configured on this deployment');
+      meeting.failSummary('Summarisation is not configured on this deployment', this.clock.now());
       await this.meetings.saveFromWorker(meeting);
       return 'failed';
     }
@@ -411,6 +412,7 @@ export class ProcessMeetingStageUseCase {
 
       meeting.failSummary(
         known ? error.message : 'Summarisation failed after several attempts. Try again later.',
+        this.clock.now(),
       );
       await this.meetings.saveFromWorker(meeting);
       if (!known) this.logger.error({ err: error, meetingId: meeting.id }, 'Summarisation failed');
