@@ -181,8 +181,13 @@ export const envSchema = z
      * retired model id would otherwise mean a code change to recover from a
      * provider-side deprecation. Check the current list at
      * https://console.groq.com/docs/models before changing it.
+     *
+     * That deprecation happened: `llama-3.3-70b-versatile`, the original
+     * default, was withdrawn in late 2026 and every summary failed with a 404.
+     * `gpt-oss-120b` supports JSON mode and tool calling, which the assistant
+     * phases need.
      */
-    GROQ_MODEL: z.string().min(1).default('llama-3.3-70b-versatile'),
+    GROQ_MODEL: z.string().min(1).default('openai/gpt-oss-120b'),
 
     /**
      * Meeting transcription (Phase 6). Groq-hosted Whisper; the turbo variant
