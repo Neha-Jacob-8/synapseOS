@@ -1202,7 +1202,34 @@ worth adding before this handles anything from outside the company.
 
 ---
 
-### Phase 7 — Domain Sub-Agents
+### Phase 7 — Domain Sub-Agents ✅ SHIPPED
+> **As built.** On Groq rather than Claude, consistent with the earlier move
+> of all LLM features: `gpt-oss-120b` (ASSISTANT_MODEL) with OpenAI-style tool
+> calling, and `reasoning_effort` carrying the §3.4 per-agent effort levels.
+> The loop is our own ~150-line `AgentRunner` (§3.6), behind a `ChatModel`
+> port so tests drive agents with a scripted model.
+>
+> - Agents are built only by scope-first factories via `AgentCatalog.build(name,
+>   scope)`; every tool closes over the scope and its zod schema is `.strict()`,
+>   so an injected `owner_id` is a validation error, not an ignored field.
+> - Write tools (`create_task`, `update_task_priority`, `complete_task`) record
+>   a pending action from a closed union; nothing mutates.
+> - Refusals, model outages and the 6-step cap become unsuccessful results,
+>   never exceptions; internal error text never reaches the model.
+> - Harness: `POST /api/v1/assistant/agents/{agent}/run`, off unless
+>   ASSISTANT_HARNESS_ENABLED, which config validation refuses in production.
+>
+> **Exit evidence.** (1) `pnpm --filter @synapseos/api test:eval`: 19 live
+> questions across the four agents, all passing — including write proposals
+> that change nothing and planted instructions in a document and a
+> transcript. (2, 3) `assistant-agents.spec.ts`: per agent, a scripted model
+> lists and then requests a colleague's ids directly — it gets only the
+> caller's data and not-found for the rest; HR elevated scope reaches only the
+> chosen subject and is audited. (4) Structural tests pin each agent's tool
+> list and forbid any user-identifying parameter. (5) The full suite passes
+> unchanged. (6) Prompt-cache hits measured at 17.8% over the first eval run
+> (Groq caches automatically; prompts carry no per-request data).
+
 **Goal:** Four independently correct, scope-bound domain specialists. **No
 user-facing chat surface in this phase** — sub-agents are exercised through an
 internal harness only.

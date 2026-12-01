@@ -31,7 +31,7 @@ Next: the AI assistant layer.
 | 4 | Async infrastructure & documents | ✅ API |
 | 5 | Hybrid search | ✅ API |
 | 6 | Meetings: transcription, summary, action items → tasks | ✅ API |
-| 7 | Domain sub-agents | ⬜ |
+| 7 | Domain sub-agents | ✅ API |
 | 8 | Chatbot orchestrator | ⬜ |
 | 9 | Dashboard & recommendations | ⬜ |
 | 10 | Hardening & release | ⬜ |
