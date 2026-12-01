@@ -14,6 +14,7 @@ export type ErrorKind =
   | 'UNAUTHORIZED'
   | 'PRECONDITION_FAILED'
   | 'RATE_LIMITED'
+  | 'UNAVAILABLE'
   | 'INTERNAL';
 
 export abstract class DomainError extends Error {
@@ -97,6 +98,32 @@ export class PreconditionFailedError extends DomainError {
   readonly code: string;
 
   constructor(message: string, code = 'precondition.failed', details?: Record<string, unknown>) {
+    super(message, details);
+    this.code = code;
+  }
+}
+
+/** A rate limit the caller hit — theirs or an upstream provider's. */
+export class RateLimitedError extends DomainError {
+  readonly kind = 'RATE_LIMITED' as const;
+  readonly code: string;
+
+  constructor(message: string, code = 'rate_limited', details?: Record<string, unknown>) {
+    super(message, details);
+    this.code = code;
+  }
+}
+
+/**
+ * An optional capability that is not configured, or an upstream it depends on
+ * that is down. Distinct from INTERNAL: nothing is broken in this service, and
+ * the client should say "not available right now" rather than "error".
+ */
+export class ServiceUnavailableError extends DomainError {
+  readonly kind = 'UNAVAILABLE' as const;
+  readonly code: string;
+
+  constructor(message: string, code = 'service.unavailable', details?: Record<string, unknown>) {
     super(message, details);
     this.code = code;
   }
