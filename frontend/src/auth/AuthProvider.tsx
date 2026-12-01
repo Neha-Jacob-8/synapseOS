@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { refreshSession, setAccessToken } from '../api/client';
 import { SessionResponse } from '../api/types';
+import { auth } from '../api/endpoints';
+import { setElevatedWorkspace } from '../workspace/workspace';
 
 interface AuthContextValue {
   session: SessionResponse | null;
@@ -24,7 +26,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const logout = () => {
-    setSession(null);
+    // Revoke the refresh token server-side first: clearing local state alone
+    // leaves the httpOnly cookie valid, and a reload signs the user back in —
+    // on a shared machine, as them.
+    void auth.logout().catch(() => undefined).finally(() => {
+      setAccessToken(null);
+      setElevatedWorkspace(null);
+      setSession(null);
+    });
   };
 
   useEffect(() => {

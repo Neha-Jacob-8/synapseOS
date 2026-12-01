@@ -178,3 +178,172 @@ export interface SearchResponse {
   hits: SearchHitResponse[];
   semanticEnabled: boolean;
 }
+
+// ── Meetings (Phase 6) ──────────────────────────────────────────────────────
+export type MeetingStatus =
+  | 'AWAITING_UPLOAD'
+  | 'TRANSCRIBING'
+  | 'SUMMARISING'
+  | 'READY'
+  | 'FAILED_TRANSCRIPTION'
+  | 'FAILED_SUMMARY';
+
+export interface MeetingResponse {
+  id: string;
+  ownerId: string;
+  title: string;
+  recordedAt: string | null;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  status: MeetingStatus;
+  isProcessing: boolean;
+  failureReason: string | null;
+  languageHint: string | null;
+  detectedLanguage: string | null;
+  durationMs: number | null;
+  segmentCount: number | null;
+  hasTranscript: boolean;
+  summary: string | null;
+  keyPoints: string[] | null;
+  uploadedAt: string;
+  transcribedAt: string | null;
+  summarisedAt: string | null;
+}
+
+export interface MeetingPageResponse {
+  items: MeetingResponse[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface MeetingUploadTicketResponse {
+  meetingId: string;
+  uploadUrl: string;
+  expiresAt: string;
+}
+
+export interface TranscriptSegmentResponse {
+  startMs: number;
+  endMs: number;
+  speaker: string | null;
+  text: string;
+}
+
+export interface TranscriptResponse {
+  meetingId: string;
+  detectedLanguage: string | null;
+  durationMs: number | null;
+  segments: TranscriptSegmentResponse[];
+}
+
+export type ActionItemStatus = 'PROPOSED' | 'ACCEPTED' | 'DISCARDED';
+
+export interface ActionItemResponse {
+  id: string;
+  meetingId: string;
+  position: number;
+  description: string;
+  assigneeName: string | null;
+  dueHint: string | null;
+  sourceStartMs: number | null;
+  status: ActionItemStatus;
+  taskId: string | null;
+  resolvedAt: string | null;
+}
+
+export interface AcceptActionItemDto {
+  title?: string;
+  description?: string | null;
+  priority?: TaskPriority;
+  dueAt?: string | null;
+}
+
+// ── Assistant (Phase 8) ─────────────────────────────────────────────────────
+export interface CitationResponse {
+  type: 'TASK' | 'MEETING' | 'DOCUMENT';
+  id: string;
+  title: string;
+}
+
+export interface DelegationResponse {
+  agent: 'task' | 'meeting' | 'document' | 'search';
+  query: string;
+  ok: boolean;
+  durationMs: number;
+}
+
+export interface ChatMessageResponse {
+  id: string;
+  role: 'USER' | 'ASSISTANT';
+  content: string;
+  citations: CitationResponse[];
+  delegations: DelegationResponse[];
+  createdAt: string;
+}
+
+export type PendingActionStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'FAILED';
+
+export interface PendingActionResponse {
+  id: string;
+  kind: 'create_task' | 'update_task_priority' | 'complete_task';
+  summary: string;
+  status: PendingActionStatus;
+  result: { taskId?: string; error?: string } | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+export interface ChatTurnResponse {
+  conversationId: string;
+  reply: ChatMessageResponse;
+  pendingActions: PendingActionResponse[];
+}
+
+export interface ConversationResponse {
+  id: string;
+  title: string;
+  subjectUserId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConversationDetailResponse {
+  conversation: ConversationResponse;
+  messages: ChatMessageResponse[];
+  pendingActions: PendingActionResponse[];
+}
+
+// ── Dashboard (Phase 9) ─────────────────────────────────────────────────────
+export interface DashboardResponse {
+  tasks: {
+    open: number;
+    inProgress: number;
+    overdue: number;
+    dueToday: number;
+    dueThisWeek: number;
+    completedThisWeek: number;
+  };
+  upcomingTasks: Array<{
+    id: string;
+    title: string;
+    status: 'TODO' | 'IN_PROGRESS';
+    priority: TaskPriority;
+    dueAt: string | null;
+    overdue: boolean;
+  }>;
+  recentMeetings: Array<{ id: string; title: string; status: MeetingStatus; heldAt: string; undecidedActionItems: number }>;
+  recentDocuments: Array<{ id: string; filename: string; status: DocumentStatus; uploadedAt: string }>;
+  undecidedActionItems: number;
+  processing: { documents: number; meetings: number };
+  failed: { documents: number; meetings: number };
+  refreshedAt: string;
+}
+
+export interface RecommendationsResponse {
+  status: 'ready' | 'empty' | 'unavailable';
+  items: Array<{ taskId: string; title: string; reason: string }>;
+  generatedAt: string | null;
+  cached: boolean;
+}

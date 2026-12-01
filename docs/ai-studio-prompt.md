@@ -185,14 +185,31 @@ AUTHENTICATED (inside the app shell)
     all other devices.
 
   /dashboard
-    Greeting, then a live overview built from real data:
-      - Task summary from GET /tasks/summary — counts by status, as a compact
-        stat row. Clicking a count navigates to /tasks with that filter.
-      - Recent documents, with processing state visible.
-      - Overdue tasks, if any — this is the thing worth surfacing.
-    Modules with no API yet (Meetings, AI Assistant) appear as visibly
-    disabled cards with a "Phase 6"/"Phase 7" badge, dashed border and a
-    tooltip. They must not look broken; they must look deliberately pending.
+    One request, GET /dashboard (a precomputed read model): overdue / due
+    this week / open / done-this-week counts, upcoming tasks, recent meetings
+    (with undecided action items) and documents, and anything failed or still
+    processing. GET /dashboard/recommendations loads separately — it can take
+    a few seconds — and shows up to three suggested tasks, clearly labelled as
+    suggestions.
+
+  /meetings, /meetings/:id
+    Upload a recording (same reserve → PUT → confirm flow as documents), then
+    poll while `isProcessing`. Detail shows summary, key points, a transcript
+    with clickable timestamps that seek the recording, and action items to
+    accept (optionally editing the task first) or discard. Accepting always
+    creates the task in the current workspace — say so next to the button.
+
+  /assistant, /assistant/:conversationId
+    Chat over POST /assistant/chat/stream (Server-Sent Events, via fetch).
+    Show "asking the meetings specialist…" progress, citations as links to
+    the source records, and proposed changes as cards with Confirm / Cancel.
+    Never present a proposal as done.
+
+  HR elevated access
+    From Accounts, "Open workspace" asks for a reason, then every
+    workspace-scoped request carries `subjectUserId` and `justification`.
+    A banner that cannot be dismissed names whose workspace is open, with
+    "Return to my workspace".
 
   /tasks
     List with search, status filter, sort. Inline checkbox to complete/reopen.

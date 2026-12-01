@@ -1,5 +1,5 @@
 import { apiClient } from '../client';
-import { LogInDto, SessionResponse, LogOutDto, ChangePasswordDto, ActorResponse, AuditEntryResponse, CreateAccountDto, TemporaryCredentialResponse, AccountResponse, CreateTaskDto, TaskResponse, TaskPageResponse, TaskSummaryResponse, UpdateTaskDto, ChangeTaskStatusDto, RequestUploadDto, UploadTicketResponse, DocumentResponse, DocumentPageResponse, DownloadUrlResponse, SearchResponse } from '../types';
+import { AcceptActionItemDto, ActionItemResponse, ChatTurnResponse, ConversationDetailResponse, ConversationResponse, DashboardResponse, MeetingPageResponse, MeetingResponse, MeetingUploadTicketResponse, PendingActionResponse, RecommendationsResponse, TranscriptResponse, LogInDto, SessionResponse, LogOutDto, ChangePasswordDto, ActorResponse, AuditEntryResponse, CreateAccountDto, TemporaryCredentialResponse, AccountResponse, CreateTaskDto, TaskResponse, TaskPageResponse, TaskSummaryResponse, UpdateTaskDto, ChangeTaskStatusDto, RequestUploadDto, UploadTicketResponse, DocumentResponse, DocumentPageResponse, DownloadUrlResponse, SearchResponse } from '../types';
 
 // AUTH
 export const auth = {
@@ -49,4 +49,47 @@ export const documents = {
 // SEARCH
 export const search = {
   query: (params: any) => apiClient.get<SearchResponse>('/api/v1/search', { params }).then(res => res.data),
+};
+
+// MEETINGS (Phase 6)
+export const meetings = {
+  uploadUrl: (data: { filename: string; mimeType: string; sizeBytes: number; title?: string; recordedAt?: string; language?: string }) =>
+    apiClient.post<MeetingUploadTicketResponse>('/api/v1/meetings/upload-url', data).then(res => res.data),
+  confirm: (id: string) => apiClient.post<MeetingResponse>(`/api/v1/meetings/${id}/confirm`).then(res => res.data),
+  list: (params: { search?: string; limit?: number; offset?: number } = {}) =>
+    apiClient.get<MeetingPageResponse>('/api/v1/meetings', { params }).then(res => res.data),
+  get: (id: string) => apiClient.get<MeetingResponse>(`/api/v1/meetings/${id}`).then(res => res.data),
+  transcript: (id: string) => apiClient.get<TranscriptResponse>(`/api/v1/meetings/${id}/transcript`).then(res => res.data),
+  audioUrl: (id: string) => apiClient.get<{ url: string; expiresAt: string }>(`/api/v1/meetings/${id}/audio-url`).then(res => res.data),
+  update: (id: string, data: { title?: string; recordedAt?: string | null }) =>
+    apiClient.patch<MeetingResponse>(`/api/v1/meetings/${id}`, data).then(res => res.data),
+  retry: (id: string) => apiClient.post<MeetingResponse>(`/api/v1/meetings/${id}/retry`).then(res => res.data),
+  remove: (id: string) => apiClient.delete<void>(`/api/v1/meetings/${id}`).then(res => res.data),
+  actionItems: (id: string) =>
+    apiClient.get<{ items: ActionItemResponse[] }>(`/api/v1/meetings/${id}/action-items`).then(res => res.data.items),
+  acceptActionItem: (meetingId: string, itemId: string, data: AcceptActionItemDto = {}) =>
+    apiClient.post<ActionItemResponse>(`/api/v1/meetings/${meetingId}/action-items/${itemId}/accept`, data).then(res => res.data),
+  discardActionItem: (meetingId: string, itemId: string) =>
+    apiClient.post<ActionItemResponse>(`/api/v1/meetings/${meetingId}/action-items/${itemId}/discard`).then(res => res.data),
+};
+
+// ASSISTANT (Phase 8) — streaming chat lives in lib/chat-stream.ts
+export const assistant = {
+  chat: (message: string, conversationId?: string) =>
+    apiClient.post<ChatTurnResponse>('/api/v1/assistant/chat', { message, conversationId }).then(res => res.data),
+  conversations: () =>
+    apiClient.get<{ items: ConversationResponse[] }>('/api/v1/assistant/conversations').then(res => res.data.items),
+  conversation: (id: string) =>
+    apiClient.get<ConversationDetailResponse>(`/api/v1/assistant/conversations/${id}`).then(res => res.data),
+  removeConversation: (id: string) => apiClient.delete<void>(`/api/v1/assistant/conversations/${id}`).then(res => res.data),
+  confirm: (actionId: string) =>
+    apiClient.post<PendingActionResponse>(`/api/v1/assistant/pending-actions/${actionId}/confirm`).then(res => res.data),
+  cancel: (actionId: string) =>
+    apiClient.post<PendingActionResponse>(`/api/v1/assistant/pending-actions/${actionId}/cancel`).then(res => res.data),
+};
+
+// DASHBOARD (Phase 9)
+export const dashboard = {
+  get: () => apiClient.get<DashboardResponse>('/api/v1/dashboard').then(res => res.data),
+  recommendations: () => apiClient.get<RecommendationsResponse>('/api/v1/dashboard/recommendations').then(res => res.data),
 };

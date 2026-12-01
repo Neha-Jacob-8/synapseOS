@@ -21,9 +21,8 @@ recordings transcribed and summarised with action items you can accept into
 tasks, hybrid (keyword + semantic) search, a dashboard read model with task
 recommendations, and a multi-agent assistant whose changes always wait for
 your confirmation — all behind the `WorkspaceScope` authorization primitive,
-hardened, load-tested and packaged as a production image. The web client in
-`frontend/` covers the earlier phases; screens for meetings, the assistant
-and the dashboard are the remaining work.
+hardened, load-tested and packaged as a production image — with a web client
+in `frontend/` for every feature, including HR's audited elevated access.
 
 Operating it: [deployment](docs/runbooks/deployment.md) ·
 [backup & restore](docs/runbooks/backup-and-restore.md) ·

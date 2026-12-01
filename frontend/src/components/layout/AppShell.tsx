@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { useAuth, useCapability } from '../../auth/AuthProvider';
-import { Home, CheckSquare, FileText, Search, Users, Shield, LogOut, Menu, X, Command } from 'lucide-react';
+import { Home, CheckSquare, FileText, Search, Users, Shield, LogOut, Menu, X, Mic, Bot, Eye } from 'lucide-react';
+import { useWorkspace } from '../../workspace/useWorkspace';
 import { cn } from '../../lib/cn';
 import { CommandPalette } from './CommandPalette';
 
 export function AppShell() {
   const { session, logout } = useAuth();
+  const { elevated, exit } = useWorkspace();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -20,7 +22,9 @@ export function AppShell() {
     { name: 'Dashboard', href: '/dashboard', icon: Home },
     { name: 'Tasks', href: '/tasks', icon: CheckSquare },
     { name: 'Documents', href: '/documents', icon: FileText },
+    { name: 'Meetings', href: '/meetings', icon: Mic },
     { name: 'Search', href: '/search', icon: Search },
+    { name: 'Assistant', href: '/assistant', icon: Bot },
   ];
 
   if (showAccounts) {
@@ -129,6 +133,26 @@ export function AppShell() {
             <kbd className="font-sans font-semibold border border-border-subtle rounded px-1.5 py-0.5 text-[10px] bg-bg-surface">⌘K</kbd>
           </button>
         </div>
+
+        {elevated !== null && (
+          // Persistent while elevated: HR must never lose track of whose
+          // workspace they are in. Every request made now is audited.
+          <div
+            role="status"
+            className="flex shrink-0 items-center gap-3 border-b border-status-pending/30 bg-status-pending/10 px-4 py-2 text-sm text-text-base sm:px-6 lg:px-8"
+          >
+            <Eye className="h-4 w-4 shrink-0 text-status-pending" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">
+              Viewing <strong>{elevated.subjectName}</strong>'s workspace — audited elevated access. Reason: {elevated.justification}
+            </span>
+            <button
+              onClick={exit}
+              className="shrink-0 rounded-md border border-border-subtle bg-bg-surface px-2.5 py-1 text-xs font-medium hover:bg-bg-inactive"
+            >
+              Return to my workspace
+            </button>
+          </div>
+        )}
 
         <main className="flex-1 relative overflow-y-auto focus:outline-none">
           <div className="py-6 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto h-full">

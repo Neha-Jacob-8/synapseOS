@@ -1,5 +1,6 @@
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { ApiError, SessionResponse } from './types';
+import { isWorkspaceScoped, scopeParams } from '../workspace/workspace';
 
 export const API_BASE = (import.meta as any).env.VITE_API_BASE_URL || 'http://localhost:3000';
 
@@ -42,6 +43,12 @@ export const getAccessToken = () => accessToken;
 apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   if (accessToken && !config.headers['Authorization']) {
     config.headers['Authorization'] = `Bearer ${accessToken}`;
+  }
+  // HR elevated access: every workspace-scoped request names the subject and
+  // the reason, so the API can authorize and audit it. Added here so no
+  // screen can forget.
+  if (isWorkspaceScoped(config.url)) {
+    config.params = { ...(config.params ?? {}), ...scopeParams() };
   }
   return config;
 });

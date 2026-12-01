@@ -9,11 +9,16 @@ import { Input } from '../components/ui/Input';
 import { Badge } from '../components/ui/Badge';
 import { Card, CardContent } from '../components/ui/Card';
 import { format } from 'date-fns';
-import { Plus, MoreVertical, ShieldAlert, Key, Ban, CheckCircle, Copy } from 'lucide-react';
+import { Plus, MoreVertical, ShieldAlert, Key, Ban, CheckCircle, Copy, Eye } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { useWorkspace } from '../workspace/useWorkspace';
 
 export default function Accounts() {
   const queryClient = useQueryClient();
   const { session } = useAuth();
+  const navigate = useNavigate();
+  const { enter: enterWorkspace } = useWorkspace();
+  const canReadWorkspaces = useCapability('employee_workspace:read');
   
   const canManageHR = useCapability('hr_account:manage');
   const canManageEmployee = useCapability('employee_account:manage');
@@ -127,6 +132,24 @@ export default function Accounts() {
                                     <Ban className="w-4 h-4 mr-2" /> Deactivate
                                   </button>
                                 )
+                              )}
+                              {canReadWorkspaces && acc.role === 'EMPLOYEE' && acc.status === 'ACTIVE' && (
+                                <button
+                                  className="flex items-center w-full px-4 py-2 text-sm text-text-base hover:bg-bg-inactive"
+                                  onClick={() => {
+                                    setActionMenuOpenId(null);
+                                    // Elevated access is audited with its reason; there is no
+                                    // way in without one.
+                                    const reason = window.prompt(
+                                      `Why do you need to open ${acc.displayName}'s workspace? This is recorded in the audit log.`,
+                                    )?.trim();
+                                    if (!reason) return;
+                                    enterWorkspace({ subjectUserId: acc.id, subjectName: acc.displayName, justification: reason.slice(0, 500) });
+                                    navigate('/dashboard');
+                                  }}
+                                >
+                                  <Eye className="w-4 h-4 mr-2" /> Open workspace
+                                </button>
                               )}
                               <button
                                 className="flex items-center w-full px-4 py-2 text-sm text-text-base hover:bg-bg-inactive"

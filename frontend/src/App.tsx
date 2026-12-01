@@ -12,6 +12,9 @@ import Dashboard from './routes/Dashboard';
 import Tasks from './routes/Tasks';
 import Documents from './routes/Documents';
 import DocumentDetail from './routes/DocumentDetail';
+import Meetings from './routes/Meetings';
+import MeetingDetail from './routes/MeetingDetail';
+import Assistant from './routes/Assistant';
 import Accounts from './routes/Accounts';
 import Search from './routes/Search';
 import Audit from './routes/Audit';
@@ -42,6 +45,10 @@ export default function App() {
                 <Route path="tasks" element={<Tasks />} />
                 <Route path="documents" element={<Documents />} />
                 <Route path="documents/:id" element={<DocumentDetail />} />
+                <Route path="meetings" element={<Meetings />} />
+                <Route path="meetings/:id" element={<MeetingDetail />} />
+                <Route path="assistant" element={<Assistant />} />
+                <Route path="assistant/:conversationId" element={<Assistant />} />
                 <Route path="search" element={<Search />} />
                 <Route path="profile" element={<Profile />} />
                 
