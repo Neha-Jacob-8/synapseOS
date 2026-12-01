@@ -1139,7 +1139,7 @@ worth adding before this handles anything from outside the company.
 
 ---
 
-### Phase 6 — Meetings — 6a ✅ SHIPPED (API) · 6b pending
+### Phase 6 — Meetings ✅ SHIPPED (API)
 **Goal:** The full audio → transcript → summary → action items → tasks flow.
 **Size:** XL — split into 6a (upload + transcription) and 6b (summary, action-item extraction, conversion to tasks).
 
@@ -1163,6 +1163,30 @@ worth adding before this handles anything from outside the company.
 > redelivery idempotency, failure and retry, search, isolation, HR audit,
 > playback, delete) and 28 unit tests, including the chunker against real
 > ffmpeg.
+>
+> **6b, as built.** A SUMMARISE stage follows transcription on the same queue,
+> requested by an outbox event written in the same transaction as the
+> transcript. The meeting is SUMMARISING meanwhile; its transcript is already
+> readable and searchable, and stays so if only the summary fails
+> (FAILED_SUMMARY, whose retry re-runs the summary alone). The summariser is
+> Groq's `gpt-oss-120b` in JSON mode, validated rather than trusted; meetings
+> over ~60k characters are summarised in parts, with action items taken from
+> each part directly. The transcript is passed as data, and nothing it
+> produces takes effect on its own.
+>
+> Action items are rows (PROPOSED / ACCEPTED / DISCARDED) with the spoken
+> assignee and deadline kept as text. Accepting goes through the tasks
+> module's published `CreateTaskUseCase`, which takes the owner from the scope
+> alone — so the regression case ("Sam will draft the runbook", with a real
+> colleague named Sam) produces a task in the uploader's workspace. Item and
+> task link both ways with nullable `SET NULL` foreign keys. The two writes
+> span two modules, so instead of a shared transaction the pair is made
+> repeatable: creating a task from an item is idempotent, and a unique index
+> on `tasks.created_from_action_item_id` settles a double submit.
+>
+> **Not built from the original list:** chunked/resumable upload (see 6a),
+> speaker diarization (Groq Whisper has none), and the screens — the API and
+> spec are done; the UI belongs to the frontend.
 
 - Audio upload (chunked, resumable; recordings are large)
 - Python transcription worker: `faster-whisper`, speaker diarization, timestamped segments

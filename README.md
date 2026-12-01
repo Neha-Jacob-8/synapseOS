@@ -15,12 +15,12 @@ Architecture and SOLID.
 
 ## Status
 
-**Phases 0–5 complete; Phase 6a (meeting transcription) done in the API.**
-Accounts and access control, tasks, document upload with background extraction
-and summarisation, meeting recordings transcribed to timestamped text, and
-hybrid (keyword + semantic) search across all of it — behind the
+**Phases 0–6 complete in the API.** Accounts and access control, tasks,
+document upload with background extraction and summarisation, meeting
+recordings transcribed and summarised with action items you can accept into
+tasks, and hybrid (keyword + semantic) search across all of it — behind the
 `WorkspaceScope` authorization primitive, with a web client in `frontend/`.
-Next: meeting summaries and action items (6b), then the AI assistant layer.
+Next: the AI assistant layer.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -30,7 +30,7 @@ Next: meeting summaries and action items (6b), then the AI assistant layer.
 | 3 | Tasks (reference module) | ✅ |
 | 4 | Async infrastructure & documents | ✅ API |
 | 5 | Hybrid search | ✅ API |
-| 6 | Meetings — 6a transcription ✅ API · 6b summary & action items ⬜ | 🟡 |
+| 6 | Meetings: transcription, summary, action items → tasks | ✅ API |
 | 7 | Domain sub-agents | ⬜ |
 | 8 | Chatbot orchestrator | ⬜ |
 | 9 | Dashboard & recommendations | ⬜ |
@@ -67,9 +67,12 @@ TypeScript package, is the contract between them — see
 `ffmpeg` for meeting audio (`brew install ffmpeg` / `apt-get install ffmpeg`).
 
 AI features need a [Groq API key](https://console.groq.com/keys) in
-`apps/api/.env` (`GROQ_API_KEY`): document summaries and meeting
-transcription. Without one, everything else works and those features report
-themselves as not configured.
+`apps/api/.env` (`GROQ_API_KEY`): document summaries, meeting transcription
+and meeting summaries. Without one, everything else works and those features
+report themselves as not configured. The chat model is `GROQ_MODEL`
+(default `openai/gpt-oss-120b`); Groq retires models, so check
+[the current list](https://console.groq.com/docs/models) if summaries start
+failing with "model is not available".
 
 ```bash
 # 1. Install dependencies
