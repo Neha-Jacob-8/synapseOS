@@ -11,7 +11,7 @@ import { SearchIndexingWorker } from '../../src/modules/search/infrastructure/se
 import { TestHarness } from './harness';
 
 /**
- * Meetings through the full stack: real Postgres, real MinIO (the audio
+ * Meetings through the full stack: real Postgres, real S3 storage (RustFS) (the audio
  * bucket), real guards, real outbox and search projection.
  *
  * Only the Transcriber is a double — the real one sends audio to a paid API.

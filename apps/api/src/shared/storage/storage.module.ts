@@ -42,7 +42,7 @@ export class S3BucketStorage extends FileStorage {
         secretAccessKey: config.get('STORAGE_SECRET_ACCESS_KEY'),
       },
       /**
-       * MinIO serves buckets as a path (`host/bucket/key`), not as a subdomain
+       * Local S3 servers (RustFS) serve buckets as a path (`host/bucket/key`), not as a subdomain
        * (`bucket.host/key`). Real S3 does the opposite, which is why this is
        * configuration rather than a constant.
        */

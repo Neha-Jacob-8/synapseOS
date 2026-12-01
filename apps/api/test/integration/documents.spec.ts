@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { TestHarness } from './harness';
 
 /**
- * Documents through the full stack: real Postgres, real MinIO, real guards.
+ * Documents through the full stack: real Postgres, real S3 storage (RustFS), real guards.
  *
  * The upload itself is a direct PUT to the presigned URL — exactly what a
  * browser does — so this exercises the storage round trip rather than mocking
@@ -75,7 +75,7 @@ describe('Phase 4 — Documents', () => {
 
     expect(ticket.status, JSON.stringify(ticket.body)).toBe(201);
 
-    // Straight to MinIO, no Authorization header — the signature is the auth.
+    // Straight to storage, no Authorization header — the signature is the auth.
     const put = await fetch(ticket.body.uploadUrl, {
       method: 'PUT',
       body: new Uint8Array(content),

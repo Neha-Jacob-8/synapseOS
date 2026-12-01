@@ -50,7 +50,7 @@ packages/
 docs/
   ai-studio-prompt.md     Prompt that generates frontend/ in Google AI Studio
 openapi.json              API contract — committed build artifact, CI-checked
-docker-compose.yml        Postgres + pgvector, Redis, MinIO
+docker-compose.yml        Postgres + pgvector, Redis, RustFS (S3)
 IMPLEMENTATION_PLAN.md    Architecture, phases, and design decisions
 ```
 
@@ -75,7 +75,7 @@ themselves as not configured.
 # 1. Install dependencies
 pnpm install
 
-# 2. Start infrastructure (Postgres + pgvector, Redis, MinIO)
+# 2. Start infrastructure (Postgres + pgvector, Redis, RustFS (S3))
 pnpm infra:up
 
 # 3. Configure the API
@@ -108,7 +108,9 @@ cd frontend && cp .env.example .env && npm install && npm run dev
 > unchanged.
 
 **Service credentials (local only):** `synapseos` / `synapseos_dev_password`.
-MinIO console at `http://localhost:9001`.
+RustFS (S3-compatible storage) console at `http://localhost:9001`. If you have an old
+`minio-data` volume from before the switch, `docker compose up --remove-orphans`
+clears the stale MinIO containers; the volume can be removed by hand.
 
 ---
 

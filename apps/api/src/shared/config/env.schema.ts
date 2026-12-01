@@ -50,7 +50,7 @@ export const envSchema = z
     DATABASE_URL: z.string().url(),
     REDIS_URL: z.string().url(),
 
-    // Object storage (S3-compatible; MinIO locally).
+    // Object storage (S3-compatible; RustFS locally).
     STORAGE_ENDPOINT: z.string().url(),
     STORAGE_REGION: z.string().default('us-east-1'),
     STORAGE_ACCESS_KEY_ID: z.string().min(1),

@@ -77,30 +77,38 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
-      # MinIO is a `docker run` rather than a `services:` entry. The official
-      # image needs `server /data` as its command, and GitHub's service
-      # containers give no clean way to override the entrypoint — and the
-      # buckets have to be created before the first upload regardless.
-      # Mirrors the minio + minio-init pair in docker-compose.yml.
-      - name: Start MinIO
+      # Object storage is a `docker run` rather than a `services:` entry: the
+      # buckets have to exist before the first upload, and a step can wait for
+      # the server and create them in one place. Mirrors the storage +
+      # storage-init pair in docker-compose.yml.
+      #
+      # RustFS, not MinIO: minio/minio no longer exists on Docker Hub or Quay,
+      # which is what broke CI from Dec 2026. Buckets are created with the AWS
+      # CLI that ships on GitHub's runners, so no second image is needed.
+      - name: Start object storage
+        env:
+          AWS_ACCESS_KEY_ID: synapseos
+          AWS_SECRET_ACCESS_KEY: synapseos_dev_password
+          AWS_DEFAULT_REGION: us-east-1
+          AWS_ENDPOINT_URL: http://localhost:9000
         run: |
-          docker run -d --name minio -p 9000:9000 \
-            -e MINIO_ROOT_USER=synapseos \
-            -e MINIO_ROOT_PASSWORD=synapseos_dev_password \
-            minio/minio:latest server /data
+          docker run -d --name storage -p 9000:9000 \
+            -e RUSTFS_ACCESS_KEY=synapseos \
+            -e RUSTFS_SECRET_KEY=synapseos_dev_password \
+            -e RUSTFS_VOLUMES=/data \
+            rustfs/rustfs:1.0.7
 
+          aws configure set default.s3.addressing_style path
+          ready=no
           for _ in $(seq 1 30); do
-            curl -sf http://localhost:9000/minio/health/live && break
+            if aws s3api list-buckets >/dev/null 2>&1; then ready=yes; break; fi
             sleep 1
           done
+          if [ "$ready" != yes ]; then docker logs storage; exit 1; fi
 
-          # --entrypoint is required: the image's entrypoint IS `mc`, so a bare
-          # `sh -c` argument is parsed as `mc sh` and fails. docker-compose.yml
-          # overrides it the same way.
-          docker run --rm --network host --entrypoint /bin/sh minio/mc:latest -c "
-            mc alias set local http://localhost:9000 synapseos synapseos_dev_password &&
-            mc mb --ignore-existing local/synapseos-documents &&
-            mc mb --ignore-existing local/synapseos-audio"
+          for bucket in synapseos-documents synapseos-audio; do
+            aws s3api create-bucket --bucket "$bucket"
+          done
 
       # Meeting audio is normalised and chunked by ffmpeg. The chunker's tests
       # run the real binary and are only skipped outside CI, so it must be here.
