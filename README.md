@@ -15,16 +15,16 @@ Architecture and SOLID.
 
 ## Status
 
-**Phase 5 complete (API).** Login, account lifecycle, and the authorization
-primitives every later module depends on. Workspace CONTENT (tasks, documents,
-meetings) starts in Phase 3 — `WorkspaceScope` exists and is enforced, but so
-far it guards no product endpoint.
+**Phases 0–5 complete.** Accounts and access control, tasks, document upload
+with background extraction and summarisation, and hybrid (keyword + semantic)
+search — all behind the `WorkspaceScope` authorization primitive, with a web
+client in `frontend/`. Meetings and the AI assistant layer are next.
 
 | Phase | Scope | State |
 |---|---|---|
 | 0 | Foundation: monorepo, infra, kernel, CI | ✅ |
 | 1 | Identity & access, `WorkspaceScope` | ✅ |
-| 2 | API contract & frontend integration | ⬜ |
+| 2 | API contract & frontend integration | ✅ |
 | 3 | Tasks (reference module) | ✅ |
 | 4 | Async infrastructure & documents | ✅ API |
 | 5 | Hybrid search | ✅ API |
@@ -41,18 +41,22 @@ far it guards no product endpoint.
 ```
 apps/
   api/                    NestJS modular monolith
-  transcription-worker/   Python + faster-whisper (Phase 6)
+  transcription-worker/   Python + faster-whisper (Phase 6, not started)
+frontend/                 React web client (Vite, port 5173)
 packages/
   contracts/              Job schemas shared API <-> worker
   config/                 Shared tsconfig / eslint base
-docs/                     Architecture notes, ADRs, runbooks
-openapi.json              Frontend contract — committed build artifact
+docs/
+  ai-studio-prompt.md     Prompt that generates frontend/ in Google AI Studio
+openapi.json              API contract — committed build artifact, CI-checked
+docker-compose.yml        Postgres + pgvector, Redis, MinIO
+IMPLEMENTATION_PLAN.md    Architecture, phases, and design decisions
 ```
 
-**There is no `apps/web`.** The frontend is built in Google AI Studio from
-`openapi.json`. See `IMPLEMENTATION_PLAN.md` §2.5 for what that implies —
-principally that the OpenAPI spec, not a shared TypeScript package, is the
-contract, and that auth is cross-origin by construction.
+The frontend is generated in Google AI Studio from `openapi.json` and lives
+outside the pnpm workspace (it uses npm). The OpenAPI spec, not a shared
+TypeScript package, is the contract between them — see
+`IMPLEMENTATION_PLAN.md` §2.5.
 
 ---
 
@@ -79,8 +83,11 @@ pnpm db:migrate
 #    Admin already exists.
 pnpm --filter @synapseos/api db:seed
 
-# 6. Run
+# 6. Run the API
 pnpm dev
+
+# 7. Run the web client (separate terminal) — http://localhost:5173
+cd frontend && cp .env.example .env && npm install && npm run dev
 ```
 
 | Endpoint | Purpose |
@@ -146,8 +153,8 @@ modules/tasks/
 └── tasks.module.ts   DI wiring + the module's public surface
 ```
 
-Adding a feature module? Copy the structure and register it in `app.module.ts`.
-Phase 3 formalises this as a documented reference module.
+Adding a feature module? Copy `modules/tasks/` — the reference module — and
+register it in `app.module.ts`.
 
 ---
 
@@ -172,7 +179,7 @@ a minute, and the only place authority is defined.
 ## Contributing
 
 1. Read the relevant section of `IMPLEMENTATION_PLAN.md` first.
-2. Record non-obvious decisions as an ADR in `docs/architecture/adr/`.
+2. Record non-obvious decisions as an ADR in `docs/adr/`.
 3. Run `pnpm lint && pnpm typecheck && pnpm test` before pushing.
 4. If you changed an API surface, run `pnpm openapi:generate` and commit the
    spec — CI fails on a stale one, because the frontend is generated from it.

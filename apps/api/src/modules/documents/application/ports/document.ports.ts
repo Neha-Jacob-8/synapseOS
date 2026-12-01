@@ -15,7 +15,7 @@ export interface DocumentPage {
 
 /**
  * Persistence port — scope-first, exactly as `TaskRepository` is, and for the
- * same reason (§3.1). See docs/architecture/reference-module.md §3.
+ * same reason (§3.1).
  */
 export abstract class DocumentRepository {
   abstract findById(scope: WorkspaceScope, id: DocumentId): Promise<Document | null>;

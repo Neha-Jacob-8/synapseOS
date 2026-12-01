@@ -1034,7 +1034,7 @@ task controller will.
 
 ---
 
-### Phase 2 — API Contract & Frontend Integration
+### Phase 2 — API Contract & Frontend Integration ✅ SHIPPED
 **Goal:** Publish a consumable contract and prove an external, cross-origin client
 can complete the full auth lifecycle against it.
 **Size:** S–M *(reduced from M — no UI is built in this repo; see §2.5)*
@@ -1047,8 +1047,9 @@ can complete the full auth lifecycle against it.
   cookie + CORS allowlist + `credentials: 'include'`), with Option B documented
   as the fallback if AI Studio hosting forbids third-party cookies
 - CORS allowlist driven by validated config; preflight verified for every verb in use
-- **Integration guide** (`docs/frontend-integration.md`): auth flow diagram, token
-  lifetimes, refresh-on-401 sequence, error envelope shape, pagination convention
+- **Integration guide**: auth flow, token lifetimes, refresh-on-401 sequence,
+  error envelope shape, pagination convention *(folded into the Swagger docs and
+  `docs/ai-studio-prompt.md`; the standalone guide was removed)*
 - A minimal scripted client (Node or `curl`) exercising login → refresh →
   forced-password-change → authenticated call → logout, run in CI as a
   **contract test** — this is what replaces the compile-time breakage detection
@@ -1079,7 +1080,7 @@ later module copies, so it gets more review attention than its complexity warran
 - Scope enforcement on every read and write via `WorkspaceScope`
 - `TaskCreated` / `TaskCompleted` domain events published
 - Task list + detail UI
-- **`docs/architecture/reference-module.md`** written from this module — the layering guide the team follows thereafter
+- The tasks module is the layering reference later modules copy (see the module layout in the README)
 
 **Exit:** Use cases unit-tested with in-memory fakes (no DB); repository integration-tested against real Postgres via Testcontainers; an employee provably cannot read or mutate another employee's task.
 
@@ -1367,16 +1368,14 @@ synapseOS/
 │   │       │   └── infrastructure/ # db, queue, storage, llm — behind ports
 │   │       └── main.ts
 │   └── transcription-worker/     # Python + faster-whisper
-│                                 # NOTE: no apps/web — the frontend is built
-│                                 # in Google AI Studio from openapi.json (§2.5)
+├── frontend/                     # React web client, generated in Google AI
+│                                 # Studio from openapi.json (§2.5)
 ├── packages/
 │   ├── contracts/                # BullMQ job schemas shared API <-> worker
 │   └── config/                   # shared tsconfig/eslint/prettier
 ├── docs/
-│   ├── architecture/
-│   │   ├── reference-module.md   # written in Phase 3
-│   │   └── adr/                  # architecture decision records
-│   ├── frontend-integration.md   # auth flow, error envelope, pagination (Phase 2)
+│   ├── ai-studio-prompt.md       # prompt that generates frontend/
+│   ├── adr/                      # architecture decision records
 │   └── runbooks/
 ├── openapi.json                  # committed build artifact; CI fails if stale
 ├── docker-compose.yml
