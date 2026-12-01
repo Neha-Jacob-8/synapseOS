@@ -183,6 +183,21 @@ export const envSchema = z
      * https://console.groq.com/docs/models before changing it.
      */
     GROQ_MODEL: z.string().min(1).default('llama-3.3-70b-versatile'),
+
+    /**
+     * Meeting transcription (Phase 6). Groq-hosted Whisper; the turbo variant
+     * is several times faster and cheaper than `whisper-large-v3` for a small
+     * accuracy cost on difficult audio. Uses GROQ_API_KEY.
+     */
+    GROQ_TRANSCRIPTION_MODEL: z.string().min(1).default('whisper-large-v3-turbo'),
+
+    /**
+     * The ffmpeg binary that normalises and chunks meeting audio before it is
+     * sent for transcription. A path rather than a bundled npm binary: the
+     * system package gets security updates, and a postinstall download is a
+     * supply-chain step nobody reviews.
+     */
+    FFMPEG_PATH: z.string().min(1).default('ffmpeg'),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production') {
