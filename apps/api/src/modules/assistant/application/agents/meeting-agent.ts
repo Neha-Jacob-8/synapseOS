@@ -66,12 +66,13 @@ export const buildMeetingAgent = (scope: WorkspaceScope, deps: MeetingAgentDeps)
       input: z
         .object({ search: z.string().max(200).optional(), limit: z.number().int().min(1).max(25).optional() })
         .strict(),
-      run: async (input) => {
+      run: async (input, context) => {
         const page = await deps.listMeetings.execute(scope, {
           ...(input.search === undefined ? {} : { search: input.search }),
           limit: input.limit ?? 10,
           offset: 0,
         });
+        for (const meeting of page.items) context.cite({ type: 'MEETING', id: meeting.id, title: meeting.title });
         return { total: page.total, meetings: page.items.map(meetingSummaryView) };
       },
     }),
@@ -86,10 +87,11 @@ export const buildMeetingAgent = (scope: WorkspaceScope, deps: MeetingAgentDeps)
         additionalProperties: false,
       },
       input: z.object({ meeting_id: meetingIdSchema }).strict(),
-      run: async (input) => {
+      run: async (input, context) => {
         const result = await deps.getMeeting.execute(scope, MeetingId(input.meeting_id));
         if (result.isErr()) throw result.unwrapErr();
         const meeting = result.unwrap();
+        context.cite({ type: 'MEETING', id: meeting.id, title: meeting.title });
         return {
           ...meetingSummaryView(meeting),
           summary: meeting.summary,
@@ -115,10 +117,11 @@ export const buildMeetingAgent = (scope: WorkspaceScope, deps: MeetingAgentDeps)
         additionalProperties: false,
       },
       input: z.object({ meeting_id: meetingIdSchema, from_line: z.number().int().min(0).optional() }).strict(),
-      run: async (input) => {
+      run: async (input, context) => {
         const result = await deps.getTranscript.execute(scope, MeetingId(input.meeting_id));
         if (result.isErr()) throw result.unwrapErr();
-        const { segments } = result.unwrap();
+        const { meeting, segments } = result.unwrap();
+        context.cite({ type: 'MEETING', id: meeting.id, title: meeting.title });
         const from = input.from_line ?? 0;
         const page = segments.slice(from, from + TRANSCRIPT_PAGE);
         return {

@@ -113,11 +113,14 @@ model Identity {
   auditEntriesAsActor   AuditEntry[] @relation("AuditActor")
   auditEntriesAsSubject AuditEntry[] @relation("AuditSubject")
 
-  tasks              Task[]
-  documents          Document[]
-  meetings           Meeting[]
-  transcriptSegments TranscriptSegment[]
-  actionItems        ActionItem[]
+  tasks                           Task[]
+  documents                       Document[]
+  meetings                        Meeting[]
+  transcriptSegments              TranscriptSegment[]
+  actionItems                     ActionItem[]
+  assistantConversationsAsActor   AssistantConversation[] @relation("AssistantConversationActor")
+  assistantConversationsAsSubject AssistantConversation[] @relation("AssistantConversationSubject")
+  dashboardSnapshot               DashboardSnapshot?
 
   /// `SubjectDirectory.activeRoleOf` runs on every elevated authorization —
   /// i.e. on the hot path of HR requests — and filters on exactly this pair.
@@ -580,4 +583,151 @@ model SearchIndexEntry {
   @@unique([entityType, entityId])
   @@index([ownerId, entityType])
   @@map("search_index_entries")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Assistant (Phase 8) — conversations, confirmations, usage
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// One chat thread. Owned by the ACTOR (who is typing), about the SUBJECT
+/// (whose workspace it reads). They differ only under HR elevated access, and
+/// a conversation is only ever reopened by the same pair — an HR session about
+/// one employee is never visible to that employee or reusable for another.
+model AssistantConversation {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  actorId String   @map("actor_id") @db.Uuid
+  actor   Identity @relation("AssistantConversationActor", fields: [actorId], references: [id], onDelete: Cascade)
+
+  subjectUserId String   @map("subject_user_id") @db.Uuid
+  subject       Identity @relation("AssistantConversationSubject", fields: [subjectUserId], references: [id], onDelete: Cascade)
+
+  title String @db.VarChar(200)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  messages       AssistantMessage[]
+  pendingActions AssistantPendingAction[]
+
+  @@index([actorId, subjectUserId, updatedAt])
+  @@map("assistant_conversations")
+}
+
+enum AssistantRole {
+  USER
+  ASSISTANT
+
+  @@map("assistant_role")
+}
+
+/// Only the visible conversation is stored: what the user typed and what the
+/// assistant answered. Delegation traffic is kept as metadata, not replayed
+/// into later turns (§3.4 — stale tool results are what bloat a context).
+model AssistantMessage {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  conversationId String                @map("conversation_id") @db.Uuid
+  conversation   AssistantConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  role        AssistantRole
+  content     String        @db.Text
+  /// Records the answer drew on: [{ type, id, title }].
+  citations   Json          @default("[]")
+  /// Which specialists were asked what: [{ agent, query, ok, durationMs }].
+  delegations Json          @default("[]")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([conversationId, createdAt])
+  @@map("assistant_messages")
+}
+
+enum PendingActionStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  FAILED
+
+  @@map("pending_action_status")
+}
+
+/// A change an agent proposed, waiting for the user (§3.1). Runs only on an
+/// explicit confirm, under the confirming request's scope — which must be the
+/// same actor and subject as the conversation that proposed it.
+model AssistantPendingAction {
+  id String @id @db.Uuid
+
+  conversationId String                @map("conversation_id") @db.Uuid
+  conversation   AssistantConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  kind    String              @db.VarChar(40)
+  summary String              @db.Text
+  args    Json
+  status  PendingActionStatus @default(PENDING)
+  /// What happened on confirm: e.g. { taskId } or { error }.
+  result  Json?
+
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  resolvedAt DateTime? @map("resolved_at") @db.Timestamptz(3)
+
+  @@index([conversationId, status])
+  @@map("assistant_pending_actions")
+}
+
+/// One model-backed run — the orchestrator's turn, or one delegation — for
+/// the per-agent cost dashboard and the daily quota (§3.4). Counts only; no
+/// content, so it can be shown to an operator without exposing a workspace.
+model AssistantUsage {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  actorId        String  @map("actor_id") @db.Uuid
+  conversationId String? @map("conversation_id") @db.Uuid
+  /// orchestrator | task | meeting | document | search
+  agent          String  @db.VarChar(20)
+  ok             Boolean
+
+  promptTokens     Int @map("prompt_tokens")
+  completionTokens Int @map("completion_tokens")
+  cachedTokens     Int @map("cached_tokens")
+  durationMs       Int @map("duration_ms")
+  /// Delegations made in this turn (orchestrator rows only).
+  delegations      Int @default(0)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([actorId, createdAt])
+  @@index([createdAt, agent])
+  @@map("assistant_usage")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Dashboard (Phase 9) — a read model, rebuilt from domain events
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// One row per user: everything the dashboard shows, precomputed, so a page
+/// load is one primary-key read instead of six queries across four modules.
+/// Rebuilt by the dashboard-projection worker whenever an event says the
+/// user's tasks, meetings or documents changed. Derived state — safe to delete;
+/// the next read rebuilds it.
+model DashboardSnapshot {
+  ownerId String   @id @map("owner_id") @db.Uuid
+  owner   Identity @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  /// The projection. Time-relative figures (overdue, due this week) are NOT
+  /// stored — they are computed at read time from the due dates in here, so
+  /// the snapshot does not go stale at midnight with no event to refresh it.
+  data Json
+
+  /// Fingerprint of the open-task set. Recommendations are recomputed only
+  /// when this changes (§3.4: on task-set change, not per page view).
+  tasksVersion String @map("tasks_version") @db.VarChar(64)
+
+  recommendations            Json?
+  recommendationsVersion     String?   @map("recommendations_version") @db.VarChar(64)
+  recommendationsGeneratedAt DateTime? @map("recommendations_generated_at") @db.Timestamptz(3)
+
+  refreshedAt DateTime @map("refreshed_at") @db.Timestamptz(3)
+
+  @@map("dashboard_snapshots")
 }

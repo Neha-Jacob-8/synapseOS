@@ -12,6 +12,15 @@ import type { PendingActionDraft } from './pending-action';
  */
 export interface ToolContext {
   propose(action: PendingActionDraft): string;
+  /** Record a workspace item the answer may draw on, for citations (§3.1). */
+  cite(reference: Citation): void;
+}
+
+/** A link from an answer back to the record it came from. */
+export interface Citation {
+  readonly type: 'TASK' | 'MEETING' | 'DOCUMENT';
+  readonly id: string;
+  readonly title: string;
 }
 
 /**
@@ -48,7 +57,7 @@ export type AgentName = (typeof AGENT_NAMES)[number];
  * one (§3.1 property 4).
  */
 export interface Agent {
-  readonly name: AgentName;
+  readonly name: AgentName | 'orchestrator';
   /** Byte-stable: no dates, ids or names, so the prefix stays cacheable (§3.4). */
   readonly systemPrompt: string;
   readonly effort: Effort;

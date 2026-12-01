@@ -9,7 +9,7 @@ import {
   type TokenUsage,
   type ToolCall,
 } from '../ports/chat-model.port';
-import { toolSpecs, type Agent, type AgentName } from './agent';
+import { toolSpecs, type Agent, type AgentName, type Citation } from './agent';
 import type { ProposedAction } from './pending-action';
 
 /** Model round trips per run. A sub-agent that needs more is looping. */
@@ -22,6 +22,9 @@ const MAX_ITERATIONS = 6;
  */
 const MAX_TOOL_RESULT_CHARACTERS = 16_000;
 
+/** Citations kept per run; past this an answer is not citing, it is listing. */
+const MAX_CITATIONS = 20;
+
 export interface ToolCallRecord {
   readonly name: string;
   readonly arguments: unknown;
@@ -30,12 +33,13 @@ export interface ToolCallRecord {
 }
 
 export interface AgentRunResult {
-  readonly agent: AgentName;
+  readonly agent: AgentName | 'orchestrator';
   /** False when the run ended in a refusal, a model error, or the iteration cap. */
   readonly ok: boolean;
   readonly answer: string;
   readonly toolCalls: readonly ToolCallRecord[];
   readonly pendingActions: readonly ProposedAction[];
+  readonly citations: readonly Citation[];
   readonly usage: TokenUsage;
   readonly iterations: number;
   readonly durationMs: number;
@@ -59,6 +63,10 @@ export interface AgentRunResult {
  *  - Every tool call is logged with its arguments, so a bad answer can be
  *    traced to exactly what the agent asked for.
  */
+/** How a failure is attributed in text a person may read. */
+const speaker = (agent: Agent): string =>
+  agent.name === 'orchestrator' ? 'The assistant' : `The ${agent.name} specialist`;
+
 @Injectable()
 export class AgentRunner {
   private readonly logger = new Logger(AgentRunner.name);
@@ -75,7 +83,14 @@ export class AgentRunner {
   async run(
     agent: Agent,
     query: string,
-    options: { readonly context?: string; readonly correlationId?: string } = {},
+    options: {
+      readonly context?: string;
+      readonly correlationId?: string;
+      /** Earlier turns of a conversation (orchestrator only; sub-agents are stateless). */
+      readonly history?: readonly ChatMessage[];
+      /** Tool calls honoured in one model turn; extras get an error result (§3.1 fan-out cap). */
+      readonly maxToolCallsPerTurn?: number;
+    } = {},
   ): Promise<AgentRunResult> {
     if (!this.model.isAvailable) {
       throw new ServiceUnavailableError(
@@ -87,12 +102,14 @@ export class AgentRunner {
     const started = Date.now();
     const pendingActions: ProposedAction[] = [];
     const toolCalls: ToolCallRecord[] = [];
+    const citations = new Map<string, Citation>();
     let usage = ZERO_USAGE;
 
     // Per-request context (today's date) goes in the MESSAGE, never the system
     // prompt, which must stay byte-identical to be cacheable (§3.4).
     const messages: ChatMessage[] = [
       { role: 'system', content: agent.systemPrompt },
+      ...(options.history ?? []),
       { role: 'user', content: options.context === undefined ? query : `${options.context}\n\n${query}` },
     ];
     const specs = toolSpecs(agent.tools);
@@ -103,6 +120,7 @@ export class AgentRunner {
       answer,
       toolCalls,
       pendingActions,
+      citations: [...citations.values()],
       usage,
       iterations,
       durationMs: Date.now() - started,
@@ -115,28 +133,38 @@ export class AgentRunner {
       } catch (error) {
         if (error instanceof ChatModelError) {
           this.logger.warn({ agent: agent.name, kind: error.kind }, 'Model call failed');
-          return finish(false, `The ${agent.name} specialist is unavailable: ${error.message}`, iteration);
+          return finish(false, `${speaker(agent)} is unavailable right now: ${error.message}.`, iteration);
         }
         throw error;
       }
       usage = addUsage(usage, completion.usage);
 
       if (completion.finishReason === 'refused') {
-        return finish(false, `The ${agent.name} specialist declined to answer this request.`, iteration);
+        return finish(false, `${speaker(agent)} declined to answer this request.`, iteration);
       }
 
       if (completion.toolCalls.length === 0) {
         const answer = completion.content?.trim() ?? '';
         if (answer === '') {
-          return finish(false, `The ${agent.name} specialist returned no answer.`, iteration);
+          return finish(false, `${speaker(agent)} returned no answer.`, iteration);
         }
         return finish(true, answer, iteration);
       }
 
       messages.push({ role: 'assistant', content: completion.content, toolCalls: completion.toolCalls });
 
+      const limit = options.maxToolCallsPerTurn ?? Number.POSITIVE_INFINITY;
       const results = await Promise.all(
-        completion.toolCalls.map((call) => this.execute(agent, call, pendingActions, options.correlationId)),
+        completion.toolCalls.map((call, index) =>
+          index < limit
+            ? this.execute(agent, call, pendingActions, citations, options.correlationId)
+            : Promise.resolve({
+                record: { name: call.name, arguments: call.arguments, ok: false, error: 'over the per-turn limit' },
+                content: JSON.stringify({
+                  error: `Only ${limit} tool calls are allowed per step; this one was not run.`,
+                }),
+              }),
+        ),
       );
       for (const [index, call] of completion.toolCalls.entries()) {
         const result = results[index]!;
@@ -147,7 +175,7 @@ export class AgentRunner {
 
     return finish(
       false,
-      `The ${agent.name} specialist could not finish within ${MAX_ITERATIONS} steps. Try a narrower question.`,
+      `${speaker(agent)} could not finish within ${MAX_ITERATIONS} steps. Try a narrower question.`,
       MAX_ITERATIONS,
     );
   }
@@ -156,6 +184,7 @@ export class AgentRunner {
     agent: Agent,
     call: ToolCall,
     pendingActions: ProposedAction[],
+    citations: Map<string, Citation>,
     correlationId: string | undefined,
   ): Promise<{ record: ToolCallRecord; content: string }> {
     const fail = (args: unknown, error: string) => ({
@@ -194,6 +223,9 @@ export class AgentRunner {
           const action: ProposedAction = { ...draft, id: this.ids.uuid() };
           pendingActions.push(action);
           return action.id;
+        },
+        cite: (reference) => {
+          if (citations.size < MAX_CITATIONS) citations.set(`${reference.type}:${reference.id}`, reference);
         },
       });
       const content = JSON.stringify(output ?? null);

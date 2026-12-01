@@ -215,6 +215,36 @@ export default tseslint.config(
     },
   },
 
+  /**
+   * The chatbot orchestrator holds NO domain access (§3.1, Phase 8 exit
+   * criterion 4). Its only tools are the four delegations, and it reaches the
+   * specialists through a `delegate` function handed in by its caller. So it
+   * may not import any other module — not even through a module root, which
+   * the rules above would allow — nor the agent factories themselves.
+   */
+  {
+    files: ['src/modules/assistant/application/orchestrator/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['../../../*/**', '!../../../../**', '@modules/*', '@modules/*/**', '!@modules/assistant/**'],
+              message:
+                'The orchestrator may not import a domain module. It only delegates to sub-agents (§3.1).',
+            },
+            {
+              group: ['../agents', '../agents/**'],
+              message:
+                'The orchestrator may not build agents itself; it receives a `delegate` function bound to the scope.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+
   // Tests may reach wherever they need to.
   {
     files: ['src/**/*.spec.ts', 'src/**/*.test.ts', 'test/**/*.ts'],

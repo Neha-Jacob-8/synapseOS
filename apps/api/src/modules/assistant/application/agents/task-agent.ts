@@ -78,7 +78,7 @@ export const buildTaskAgent = (scope: WorkspaceScope, deps: TaskAgentDeps): Agen
           limit: z.number().int().min(1).max(50).optional(),
         })
         .strict(),
-      run: async (input) => {
+      run: async (input, context) => {
         const page = await deps.listTasks.execute(scope, {
           filter: {
             ...(input.status === undefined ? {} : { status: input.status }),
@@ -92,6 +92,7 @@ export const buildTaskAgent = (scope: WorkspaceScope, deps: TaskAgentDeps): Agen
           offset: 0,
         });
         const now = deps.clock.now();
+        for (const task of page.items) context.cite({ type: 'TASK', id: task.id, title: task.title });
         return { total: page.total, tasks: page.items.map((task) => taskView(task, now)) };
       },
     }),
@@ -106,8 +107,9 @@ export const buildTaskAgent = (scope: WorkspaceScope, deps: TaskAgentDeps): Agen
         additionalProperties: false,
       },
       input: z.object({ task_id: taskIdSchema }).strict(),
-      run: async (input) => {
+      run: async (input, context) => {
         const task = await requireTask(deps, scope, input.task_id);
+        context.cite({ type: 'TASK', id: task.id, title: task.title });
         return {
           ...taskView(task, deps.clock.now()),
           description: task.description,

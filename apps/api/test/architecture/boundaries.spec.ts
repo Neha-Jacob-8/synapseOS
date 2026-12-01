@@ -58,6 +58,8 @@ const EXPECTED_VIOLATIONS: ReadonlyArray<readonly [file: string, ruleId: string]
   ['src/modules/alpha/interface/violation-imports-other-module.ts', 'boundaries/element-types'],
   ['src/shared/kernel/violation-imports-feature-module.ts', 'boundaries/element-types'],
   ['src/modules/alpha/application/violation-aliased-deep-import.ts', 'no-restricted-imports'],
+  // Even a module ROOT is off-limits to the assistant's orchestrator.
+  ['src/modules/assistant/application/orchestrator/violation-imports-domain-module.ts', 'no-restricted-imports'],
 ];
 
 /** Files whose imports are legal and must produce no architecture errors. */
@@ -72,6 +74,7 @@ const LEGAL_FILES: readonly string[] = [
   'src/modules/beta/domain/beta.entity.ts',
   'src/modules/beta/application/beta.use-case.ts',
   'src/modules/beta/beta.module.ts',
+  'src/modules/assistant/application/orchestrator/orchestrator.ts',
 ];
 
 const ARCHITECTURE_RULES = new Set(['boundaries/element-types', 'no-restricted-imports']);

@@ -24,6 +24,7 @@ export class ScriptedChatModel extends ChatModel {
   available = true;
   readonly turns: ScriptedTurn[] = [];
   private steps: Array<(turn: ScriptedTurn) => ChatCompletion | Promise<ChatCompletion>> = [];
+  private responder: ((turn: ScriptedTurn) => ChatCompletion | Promise<ChatCompletion>) | null = null;
 
   get isAvailable(): boolean {
     return this.available;
@@ -31,6 +32,19 @@ export class ScriptedChatModel extends ChatModel {
 
   script(...steps: Array<(turn: ScriptedTurn) => ChatCompletion | Promise<ChatCompletion>>): void {
     this.steps = [...steps];
+    this.responder = null;
+    this.turns.length = 0;
+  }
+
+  /**
+   * Answer every turn with one function instead of a fixed queue. Needed once
+   * several agents run concurrently: the order their turns arrive in is not
+   * deterministic, so the response is chosen by WHO is asking (the system
+   * prompt) and what they have seen so far.
+   */
+  respondWith(responder: (turn: ScriptedTurn) => ChatCompletion | Promise<ChatCompletion>): void {
+    this.responder = responder;
+    this.steps = [];
     this.turns.length = 0;
   }
 
@@ -41,6 +55,7 @@ export class ScriptedChatModel extends ChatModel {
   }): Promise<ChatCompletion> {
     const turn = { messages: [...input.messages], tools: input.tools, effort: input.effort };
     this.turns.push(turn);
+    if (this.responder !== null) return this.responder(turn);
     const step = this.steps.shift();
     if (step === undefined) throw new Error('ScriptedChatModel: no step left for this turn');
     return step(turn);
@@ -76,3 +91,28 @@ export const toolResults = (turn: ScriptedTurn): unknown[] =>
   turn.messages
     .filter((message): message is Extract<ChatMessage, { role: 'tool' }> => message.role === 'tool')
     .map((message) => JSON.parse(message.content) as unknown);
+
+/** The system prompt of the agent taking this turn. */
+export const systemPromptOf = (turn: ScriptedTurn): string => {
+  const first = turn.messages[0];
+  return first?.role === 'system' ? first.content : '';
+};
+
+/** 1 on an agent's first model turn of this run, 2 after one round of tool calls, and so on. */
+export const stepOf = (turn: ScriptedTurn): number => {
+  let lastUser = -1;
+  turn.messages.forEach((message, index) => {
+    if (message.role === 'user') lastUser = index;
+  });
+  return (
+    turn.messages
+      .slice(lastUser + 1)
+      .filter((message) => message.role === 'assistant' && message.toolCalls !== undefined).length + 1
+  );
+};
+
+/** The user message that started this run (for a sub-agent, the delegated query). */
+export const queryOf = (turn: ScriptedTurn): string => {
+  const users = turn.messages.filter((message) => message.role === 'user');
+  return users.at(-1)?.content ?? '';
+};

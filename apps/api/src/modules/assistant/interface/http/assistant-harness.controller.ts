@@ -1,3 +1,4 @@
+import { RateLimit } from '../../../../shared/rate-limit/rate-limit';
 import { Body, Controller, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ValidationError, type WorkspaceScope } from '../../../../shared/kernel';
@@ -24,6 +25,7 @@ export class AssistantHarnessController {
     private readonly config: AppConfig,
   ) {}
 
+  @RateLimit('model')
   @Post(':agent/run')
   @HttpCode(HttpStatus.OK)
   @ApiParam({ name: 'agent', enum: AGENT_NAMES })

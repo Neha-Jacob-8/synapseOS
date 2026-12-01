@@ -226,3 +226,37 @@ describe('AgentRunner', () => {
     await expect(runner.run(echoAgent(), 'go')).rejects.toBeInstanceOf(ServiceUnavailableError);
   });
 });
+
+describe('orchestrator boundaries (Phase 8 exit criteria 3 and 4)', () => {
+  it('holds exactly the four delegation tools, each taking only a question', async () => {
+    const { buildOrchestrator } = await import('./orchestrator/orchestrator');
+    const orchestrator = buildOrchestrator(async () => ({ ok: true, answer: '', proposedChanges: [] }));
+
+    expect(orchestrator.tools.map((tool) => tool.name)).toEqual([
+      'ask_task_agent',
+      'ask_meeting_agent',
+      'ask_document_agent',
+      'ask_search_agent',
+    ]);
+    for (const tool of orchestrator.tools) {
+      expect(Object.keys(tool.parameters['properties'] as object)).toEqual(['query']);
+      expect(tool.input.safeParse({ query: 'x', agent: 'payroll' }).success).toBe(false);
+    }
+  });
+
+  it('gives WorkspaceScope no way to turn one scope into another', async () => {
+    const { WorkspaceScope } = await import('../../../shared/kernel');
+    // The only static is the authorizing constructor...
+    const statics = Object.getOwnPropertyNames(WorkspaceScope).filter(
+      (name) => !['length', 'name', 'prototype'].includes(name),
+    );
+    expect(statics).toEqual(['authorize']);
+    // ...and no instance method returns a scope: there are only getters.
+    const methods = Object.getOwnPropertyNames(WorkspaceScope.prototype).filter((name) => {
+      if (name === 'constructor') return false;
+      const descriptor = Object.getOwnPropertyDescriptor(WorkspaceScope.prototype, name)!;
+      return typeof descriptor.value === 'function';
+    });
+    expect(methods).toEqual([]);
+  });
+});

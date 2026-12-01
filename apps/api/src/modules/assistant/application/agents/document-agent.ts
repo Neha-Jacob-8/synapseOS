@@ -60,12 +60,15 @@ export const buildDocumentAgent = (scope: WorkspaceScope, deps: DocumentAgentDep
         input: z
           .object({ search: z.string().max(200).optional(), limit: z.number().int().min(1).max(25).optional() })
           .strict(),
-        run: async (input) => {
+        run: async (input, context) => {
           const page = await deps.listDocuments.execute(scope, {
             ...(input.search === undefined ? {} : { search: input.search }),
             limit: input.limit ?? 10,
             offset: 0,
           });
+          for (const document of page.items) {
+            context.cite({ type: 'DOCUMENT', id: document.id, title: document.filename });
+          }
           return { total: page.total, documents: page.items.map(documentView) };
         },
       }),
@@ -80,8 +83,9 @@ export const buildDocumentAgent = (scope: WorkspaceScope, deps: DocumentAgentDep
           additionalProperties: false,
         },
         input: z.object({ document_id: documentIdSchema }).strict(),
-        run: async (input) => {
+        run: async (input, context) => {
           const document = await load(input.document_id);
+          context.cite({ type: 'DOCUMENT', id: document.id, title: document.filename });
           return {
             ...documentView(document),
             summary: document.summary,
@@ -106,8 +110,9 @@ export const buildDocumentAgent = (scope: WorkspaceScope, deps: DocumentAgentDep
           additionalProperties: false,
         },
         input: z.object({ document_id: documentIdSchema, offset: z.number().int().min(0).optional() }).strict(),
-        run: async (input) => {
+        run: async (input, context) => {
           const document = await load(input.document_id);
+          context.cite({ type: 'DOCUMENT', id: document.id, title: document.filename });
           const text = document.extractedText ?? '';
           const offset = input.offset ?? 0;
           const page = text.slice(offset, offset + TEXT_PAGE);

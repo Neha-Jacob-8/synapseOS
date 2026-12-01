@@ -45,12 +45,13 @@ export const buildSearchAgent = (scope: WorkspaceScope, deps: SearchAgentDeps): 
           types: z.array(z.enum(SEARCH_ENTITY_TYPES)).optional(),
         })
         .strict(),
-      run: async (input) => {
+      run: async (input, context) => {
         const outcome = await deps.search.execute(scope, {
           query: input.query,
           ...(input.types === undefined ? {} : { types: input.types }),
           limit: 10,
         });
+        for (const hit of outcome.hits) context.cite({ type: hit.entityType, id: hit.entityId, title: hit.title });
         return {
           keywordOnly: !outcome.semanticEnabled,
           results: outcome.hits.map((hit) => ({
