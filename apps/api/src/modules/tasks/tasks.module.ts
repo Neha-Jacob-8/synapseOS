@@ -26,11 +26,26 @@ import { TasksController } from './interface/http/tasks.controller';
  * declares only what it owns, which is the test that the boundaries are real.
  */
 /**
- * The module's published contract, importable by other modules (§2.3). Phase
- * 6b accepts meeting action items into tasks through `CreateTaskUseCase`.
+ * The module's published contract, importable by other modules (§2.3). Meetings
+ * accepts action items through `CreateTaskUseCase`; the assistant's TaskAgent
+ * reads and (after confirmation) writes through the rest.
  */
-export { CreateTaskUseCase, type CreateTaskInput } from './application/use-cases/task.use-cases';
-export { TASK_PRIORITIES, type Task, type TaskPriority } from './domain/task.entity';
+export {
+  ChangeTaskStatusUseCase,
+  CreateTaskUseCase,
+  GetTaskUseCase,
+  ListTasksUseCase,
+  UpdateTaskUseCase,
+  type CreateTaskInput,
+} from './application/use-cases/task.use-cases';
+export type { TaskQuery, TaskSortField } from './application/ports/task.repository';
+export {
+  TASK_PRIORITIES,
+  TASK_STATUSES,
+  type Task,
+  type TaskPriority,
+  type TaskStatus,
+} from './domain/task.entity';
 
 @Module({
   controllers: [TasksController],
@@ -49,6 +64,13 @@ export { TASK_PRIORITIES, type Task, type TaskPriority } from './domain/task.ent
    * tasks and Phase 7's TaskAgent calls these use cases — both will import
    * this module's root, never its internals (§2.3, enforced by lint).
    */
-  exports: [CreateTaskUseCase, ListTasksUseCase, SummariseTasksUseCase],
+  exports: [
+    CreateTaskUseCase,
+    ListTasksUseCase,
+    GetTaskUseCase,
+    UpdateTaskUseCase,
+    ChangeTaskStatusUseCase,
+    SummariseTasksUseCase,
+  ],
 })
 export class TasksModule {}

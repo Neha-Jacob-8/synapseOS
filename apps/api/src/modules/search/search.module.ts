@@ -11,6 +11,10 @@ import { PrismaSearchIndex } from './infrastructure/prisma-search-index';
 import { SearchIndexingWorker } from './infrastructure/search-indexing.worker';
 import { SearchController } from './interface/http/search.controller';
 
+/** Published contract (§2.3): the assistant's SearchAgent queries through this. */
+export { HybridSearchUseCase, type SearchOutcome } from './application/use-cases/search.use-cases';
+export { SEARCH_ENTITY_TYPES, type FusedHit, type SearchEntityType } from './domain/rank-fusion';
+
 /**
  * Hybrid search (Phase 5).
  *

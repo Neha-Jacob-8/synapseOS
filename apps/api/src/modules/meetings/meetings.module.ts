@@ -30,6 +30,18 @@ import { PrismaActionItemRepository } from './infrastructure/prisma-action-item.
 import { PrismaMeetingRepository } from './infrastructure/prisma-meeting.repository';
 import { MeetingsController } from './interface/http/meetings.controller';
 
+/** Published contract (§2.3): read access for the assistant's MeetingAgent. */
+export {
+  GetMeetingUseCase,
+  GetTranscriptUseCase,
+  ListActionItemsUseCase,
+  ListMeetingsUseCase,
+} from './application/use-cases/meeting.use-cases';
+export type { MeetingQuery } from './application/ports/meeting.ports';
+export type { ActionItem } from './domain/action-item.entity';
+export type { Meeting, MeetingStatus } from './domain/meeting.entity';
+export type { TranscriptSegment } from './domain/transcript';
+
 /**
  * Meetings (Phase 6): recording upload, transcription, summary, and action
  * items that the uploader can accept into tasks.

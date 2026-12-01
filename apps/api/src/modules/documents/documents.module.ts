@@ -16,6 +16,11 @@ import { DocumentIngestionWorker } from './infrastructure/document-ingestion.wor
 import { PrismaDocumentRepository } from './infrastructure/prisma-document.repository';
 import { DocumentsController } from './interface/http/documents.controller';
 
+/** Published contract (§2.3): read access for the assistant's DocumentAgent. */
+export { GetDocumentUseCase, ListDocumentsUseCase } from './application/use-cases/document.use-cases';
+export type { DocumentQuery } from './application/ports/document.ports';
+export type { Document, DocumentStatus } from './domain/document.entity';
+
 /**
  * Documents (Phase 4), following the reference module.
  *
