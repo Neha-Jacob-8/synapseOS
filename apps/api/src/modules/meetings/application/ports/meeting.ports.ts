@@ -6,7 +6,7 @@ import {
 } from '../../../../shared/kernel';
 import type { ActionItem, ProposedActionItem } from '../../domain/action-item.entity';
 import type { Meeting, MeetingStatus } from '../../domain/meeting.entity';
-import type { TranscriptSegment } from '../../domain/transcript';
+import type { TranscriptLine, TranscriptSegment } from '../../domain/transcript';
 
 export interface MeetingQuery {
   readonly status?: readonly MeetingStatus[];
@@ -34,11 +34,22 @@ export abstract class MeetingRepository {
   abstract save(scope: WorkspaceScope, meeting: Meeting): Promise<void>;
   abstract delete(scope: WorkspaceScope, id: MeetingId): Promise<boolean>;
 
-  /** Ordered segments, or null when no such meeting exists in this scope. */
-  abstract findTranscript(
+  /** Ordered lines, with their correction state. */
+  abstract findTranscript(scope: WorkspaceScope, id: MeetingId): Promise<readonly TranscriptLine[] | null>;
+
+  /**
+   * Store a manual correction to one line — or, with `text: null`, restore
+   * what transcription produced — in the same transaction as the meeting row
+   * and its re-index event. The original text is kept on the first edit only,
+   * so revert always returns to the machine transcript. Null when the meeting
+   * has no line at that position in this scope.
+   */
+  abstract saveTranscriptCorrection(
     scope: WorkspaceScope,
-    id: MeetingId,
-  ): Promise<readonly TranscriptSegment[] | null>;
+    meeting: Meeting,
+    position: number,
+    text: string | null,
+  ): Promise<TranscriptLine | null>;
 
   /** The worker's read path — (id, owner) from the job payload. See DocumentRepository. */
   abstract findForWorker(id: MeetingId, ownerId: UserId): Promise<Meeting | null>;

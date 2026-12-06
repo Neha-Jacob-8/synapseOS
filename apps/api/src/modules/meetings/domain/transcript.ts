@@ -1,3 +1,5 @@
+import { ValidationError, err, ok, type Result } from '../../../shared/kernel';
+
 /**
  * One timestamped stretch of speech.
  *
@@ -42,3 +44,34 @@ export const transcriptText = (segments: readonly TranscriptSegment[]): string =
   segments
     .map((segment) => (segment.speaker === null ? segment.text : `${segment.speaker}: ${segment.text}`))
     .join('\n');
+
+/** A stored line, as read back: its position, and whether a person corrected it. */
+export interface TranscriptLine extends TranscriptSegment {
+  readonly position: number;
+  /** What transcription produced, when the line has been corrected; else null. */
+  readonly originalText: string | null;
+  readonly editedAt: Date | null;
+}
+
+export const MAX_CORRECTION_LENGTH = 2_000;
+
+/**
+ * A manual correction to one line. Whitespace is normalised the same way as
+ * transcription output; a blank line is refused rather than stored, because a
+ * transcript line that says nothing is indistinguishable from a deleted one.
+ */
+export const validateCorrection = (raw: string): Result<string, ValidationError> => {
+  const text = raw.replace(/\s+/g, ' ').trim();
+  if (text === '') {
+    return err(new ValidationError('A transcript line cannot be empty', 'meetings.transcript_line_empty'));
+  }
+  if (text.length > MAX_CORRECTION_LENGTH) {
+    return err(
+      new ValidationError(
+        `A transcript line can be at most ${MAX_CORRECTION_LENGTH} characters`,
+        'meetings.transcript_line_too_long',
+      ),
+    );
+  }
+  return ok(text);
+};

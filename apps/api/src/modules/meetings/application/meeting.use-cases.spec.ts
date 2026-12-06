@@ -8,7 +8,7 @@ import {
 } from '../../../shared/kernel';
 import type { ProposedActionItem } from '../domain/action-item.entity';
 import { Meeting } from '../domain/meeting.entity';
-import type { TranscriptSegment } from '../domain/transcript';
+import type { TranscriptLine, TranscriptSegment } from '../domain/transcript';
 import {
   MeetingRepository,
   MeetingSummariser,
@@ -70,7 +70,10 @@ class InMemoryMeetingRepository extends MeetingRepository {
   delete(): Promise<boolean> {
     throw new Error('not used');
   }
-  findTranscript(): Promise<readonly TranscriptSegment[] | null> {
+  findTranscript(): Promise<readonly TranscriptLine[] | null> {
+    throw new Error('not used');
+  }
+  saveTranscriptCorrection(): Promise<TranscriptLine | null> {
     throw new Error('not used');
   }
 }

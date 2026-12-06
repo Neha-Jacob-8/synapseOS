@@ -279,9 +279,10 @@ describe('Phase 6 — Meetings', () => {
 
       const transcript = await as(employee).get(`/meetings/${meetingId}/transcript`);
       expect(transcript.status).toBe(200);
+      const untouched = { edited: false, originalText: null, editedAt: null };
       expect(transcript.body.segments).toEqual([
-        { startMs: 0, endMs: 4_000, speaker: null, text: 'Morning all, quick sync on the billing migration.' },
-        { startMs: 4_000, endMs: 9_500, speaker: null, text: 'Sam will draft the rollback runbook by Friday.' },
+        { position: 0, startMs: 0, endMs: 4_000, speaker: null, text: 'Morning all, quick sync on the billing migration.', ...untouched },
+        { position: 1, startMs: 4_000, endMs: 9_500, speaker: null, text: 'Sam will draft the rollback runbook by Friday.', ...untouched },
       ]);
     });
 
@@ -587,6 +588,111 @@ describe('Phase 6 — Meetings', () => {
       const accept = await as(employee).post(`/meetings/${meetingId}/action-items/${item!.id}/accept`, {});
       expect(accept.status).toBe(404);
       expect(await harness.prisma.task.count()).toBe(0);
+    });
+  });
+
+  describe('transcript corrections', () => {
+    const lineOf = async (meetingId: string, position: number) =>
+      (await as(employee).get(`/meetings/${meetingId}/transcript`)).body.segments[position];
+
+    it('corrects a line, keeps the original, re-indexes, and reverts', async () => {
+      const meetingId = await summarisedMeeting(employee);
+      const path = `/meetings/${meetingId}/transcript/segments/1`;
+
+      const corrected = await as(employee).patch(path, { text: '  Sam will draft the  failback runbook by Friday. ' });
+      expect(corrected.status, JSON.stringify(corrected.body)).toBe(200);
+      expect(corrected.body).toMatchObject({
+        position: 1,
+        text: 'Sam will draft the failback runbook by Friday.',
+        edited: true,
+        originalText: 'Sam will draft the rollback runbook by Friday.',
+        startMs: 4_000,
+      });
+
+      // A second correction keeps the MACHINE original, not the first edit.
+      await as(employee).patch(path, { text: 'Sam drafts the failback runbook by Friday.' }).expect(200);
+      expect(await lineOf(meetingId, 1)).toMatchObject({
+        text: 'Sam drafts the failback runbook by Friday.',
+        originalText: 'Sam will draft the rollback runbook by Friday.',
+      });
+
+      const meeting = await as(employee).get(`/meetings/${meetingId}`);
+      expect(meeting.body).toMatchObject({ summaryOutdated: true });
+      expect(meeting.body.transcriptEditedAt).not.toBeNull();
+
+      // Search finds the corrected word once the re-index event is processed.
+      const events = await harness.prisma.outboxEvent.findMany({ where: { aggregateId: meetingId }, orderBy: { occurredAt: 'asc' } });
+      expect(events.at(-1)?.eventName).toBe('meetings.indexable');
+      await indexViaWorker(meetingId);
+      const hits = await as(employee).get('/search?q=failback&type=MEETING');
+      expect(hits.body.hits).toEqual([expect.objectContaining({ entityId: meetingId })]);
+
+      const reverted = await as(employee).post(`${path}/revert`);
+      expect(reverted.status).toBe(200);
+      expect(reverted.body).toMatchObject({
+        text: 'Sam will draft the rollback runbook by Friday.',
+        edited: false,
+        originalText: null,
+        editedAt: null,
+      });
+    });
+
+    it('refuses edits while processing, blank lines, unknown lines and other people', async () => {
+      const summarising = await transcribedMeeting(employee); // SUMMARISING
+      const busy = await as(employee).patch(`/meetings/${summarising}/transcript/segments/0`, { text: 'x' });
+      expect(busy.status).toBe(409);
+      expect(busy.body.code).toBe('meetings.transcript_not_editable');
+
+      const meetingId = await summarisedMeeting(employee);
+      expect((await as(employee).patch(`/meetings/${meetingId}/transcript/segments/0`, { text: '   ' })).status).toBe(400);
+      expect((await as(employee).patch(`/meetings/${meetingId}/transcript/segments/99`, { text: 'x' })).status).toBe(404);
+      expect((await as(employee).patch(`/meetings/${meetingId}/transcript/segments/-1`, { text: 'x' })).status).toBe(400);
+      expect((await as(colleague).patch(`/meetings/${meetingId}/transcript/segments/0`, { text: 'Mine now' })).status).toBe(404);
+      expect((await lineOf(meetingId, 0)).edited).toBe(false);
+    });
+
+    it('regenerates the summary, keeping decided action items and their tasks', async () => {
+      const meetingId = await summarisedMeeting(employee);
+      const [runbook, cutover] = await actionItemsOf(employee, meetingId);
+      const accepted = await as(employee).post(`/meetings/${meetingId}/action-items/${runbook!.id}/accept`, {});
+      expect(accepted.status).toBe(200);
+
+      await as(employee).patch(`/meetings/${meetingId}/transcript/segments/1`, { text: 'Sam will draft the failback runbook by Friday.' }).expect(200);
+
+      const regenerated = await as(employee).post(`/meetings/${meetingId}/regenerate-summary`);
+      expect(regenerated.status, JSON.stringify(regenerated.body)).toBe(200);
+      expect(regenerated.body).toMatchObject({ status: 'SUMMARISING', isProcessing: true });
+      expect((await as(employee).post(`/meetings/${meetingId}/regenerate-summary`)).status).toBe(409);
+
+      // The new summary repeats the accepted item and proposes a new one.
+      summariser.outcome = {
+        summary: 'Billing sync: failback planning.',
+        keyPoints: ['Failback runbook due Friday'],
+        actionItems: [
+          { description: 'Draft the rollback runbook', assigneeName: 'Sam', dueHint: 'by Friday', sourceStartMs: 4_000 },
+          { description: 'Book the release retro', assigneeName: null, dueHint: null, sourceStartMs: null },
+        ],
+      };
+      expect(await runSummary(meetingId, employee.userId)).toBe('done');
+      // A redelivered job changes nothing.
+      expect(await runSummary(meetingId, employee.userId)).toBe('skipped');
+
+      const items = await actionItemsOf(employee, meetingId);
+      expect(items.map((item) => [item.description, item.status])).toEqual([
+        ['Draft the rollback runbook', 'ACCEPTED'],
+        ['Book the release retro', 'PROPOSED'],
+      ]);
+      // The accepted item is the SAME row, still linked to its task.
+      expect(items[0]).toMatchObject({ id: runbook!.id, taskId: accepted.body.taskId });
+      expect(items.find((item) => item.id === cutover!.id)).toBeUndefined();
+
+      const meeting = await as(employee).get(`/meetings/${meetingId}`);
+      expect(meeting.body).toMatchObject({
+        status: 'READY',
+        summary: 'Billing sync: failback planning.',
+        summaryOutdated: false,
+      });
+      expect(transcriber.calls).toBe(1); // never re-transcribed
     });
   });
 

@@ -22,7 +22,11 @@ export { TASK_PRIORITIES };
 import { normaliseProposedItems, type ActionItem } from '../../domain/action-item.entity';
 import { validateAudioSize, type SupportedAudioMimeType } from '../../domain/audio-format';
 import { Meeting } from '../../domain/meeting.entity';
-import { normaliseSegments, type TranscriptSegment } from '../../domain/transcript';
+import {
+  normaliseSegments,
+  validateCorrection,
+  type TranscriptLine,
+} from '../../domain/transcript';
 import {
   ActionItemRepository,
   MeetingRepository,
@@ -170,7 +174,7 @@ export class GetTranscriptUseCase {
   async execute(
     scope: WorkspaceScope,
     id: MeetingId,
-  ): Promise<Result<{ meeting: Meeting; segments: readonly TranscriptSegment[] }, DomainError>> {
+  ): Promise<Result<{ meeting: Meeting; segments: readonly TranscriptLine[] }, DomainError>> {
     const meeting = await this.meetings.findById(scope, id);
     if (meeting === null) return err(new NotFoundError('Meeting', 'meetings.not_found'));
 
@@ -277,6 +281,68 @@ export class RetryMeetingUseCase {
     if (retried.isErr()) return err(retried.unwrapErr());
 
     // Saves the row and a fresh stage-request event — a new job.
+    await this.meetings.save(scope, meeting);
+    return ok(meeting);
+  }
+}
+
+/**
+ * Correct one line of a transcript, or revert a correction (`text: null`).
+ *
+ * The meeting records the edit — which re-indexes it, so search finds the
+ * corrected words — and the line is stored in the same transaction. The
+ * summary is deliberately NOT rewritten automatically: a correction is often
+ * one misheard name, and the uploader decides whether it is worth a new
+ * summary (`summaryOutdated` tells the UI to offer it).
+ */
+@Injectable()
+export class CorrectTranscriptLineUseCase {
+  constructor(
+    private readonly meetings: MeetingRepository,
+    private readonly clock: Clock,
+  ) {}
+
+  async execute(
+    scope: WorkspaceScope,
+    id: MeetingId,
+    position: number,
+    text: string | null,
+  ): Promise<Result<TranscriptLine, DomainError>> {
+    let corrected: string | null = null;
+    if (text !== null) {
+      const valid = validateCorrection(text);
+      if (valid.isErr()) return err(valid.unwrapErr());
+      corrected = valid.unwrap();
+    }
+
+    const meeting = await this.meetings.findById(scope, id);
+    if (meeting === null) return err(new NotFoundError('Meeting', 'meetings.not_found'));
+
+    const editable = meeting.correctTranscript(this.clock.now());
+    if (editable.isErr()) return err(editable.unwrapErr());
+
+    const line = await this.meetings.saveTranscriptCorrection(scope, meeting, position, corrected);
+    if (line === null) return err(new NotFoundError('Transcript line', 'meetings.transcript_line_not_found'));
+    return ok(line);
+  }
+}
+
+/** Re-run only the summary stage, from the current (corrected) transcript. */
+@Injectable()
+export class RegenerateSummaryUseCase {
+  constructor(
+    private readonly meetings: MeetingRepository,
+    private readonly clock: Clock,
+  ) {}
+
+  async execute(scope: WorkspaceScope, id: MeetingId): Promise<Result<Meeting, DomainError>> {
+    const meeting = await this.meetings.findById(scope, id);
+    if (meeting === null) return err(new NotFoundError('Meeting', 'meetings.not_found'));
+
+    const regenerated = meeting.regenerateSummary(this.clock.now());
+    if (regenerated.isErr()) return err(regenerated.unwrapErr());
+
+    // Saves SUMMARISING and a fresh MeetingSummaryRequested — a new job.
     await this.meetings.save(scope, meeting);
     return ok(meeting);
   }

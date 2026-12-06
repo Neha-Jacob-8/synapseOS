@@ -168,3 +168,61 @@ describe('transcript', () => {
     ).toBe('Hello.\nAna: Hi.');
   });
 });
+
+describe('transcript corrections and regenerated summaries', () => {
+  const LATER = new Date('2026-12-01T11:00:00.000Z');
+
+  const summarised = () => {
+    const meeting = register().unwrap();
+    meeting.confirmUploaded(NOW);
+    meeting.completeTranscription({ detectedLanguage: null, durationMs: 1_000, segmentCount: 1, now: NOW });
+    meeting.completeSummary({ summary: 'Short.', keyPoints: [], now: NOW });
+    meeting.pullEvents();
+    return meeting;
+  };
+
+  it('allows corrections once processed, re-indexes, and marks the summary outdated', () => {
+    const meeting = summarised();
+    expect(meeting.summaryOutdated).toBe(false);
+
+    expect(meeting.correctTranscript(LATER).isOk()).toBe(true);
+    expect(meeting.transcriptEditedAt).toEqual(LATER);
+    expect(meeting.summaryOutdated).toBe(true);
+    expect(meeting.pullEvents()).toEqual([expect.any(MeetingIndexable)]);
+  });
+
+  it('refuses corrections while transcribing or summarising', () => {
+    const meeting = register().unwrap();
+    meeting.confirmUploaded(NOW);
+    expect(meeting.correctTranscript(NOW).unwrapErr().code).toBe('meetings.transcript_not_editable');
+
+    meeting.completeTranscription({ detectedLanguage: null, durationMs: 1_000, segmentCount: 1, now: NOW });
+    expect(meeting.status).toBe('SUMMARISING');
+    expect(meeting.correctTranscript(NOW).unwrapErr().code).toBe('meetings.transcript_not_editable');
+  });
+
+  it('regenerates only from a finished meeting, queuing the summary stage alone', () => {
+    const meeting = summarised();
+    meeting.correctTranscript(LATER);
+    meeting.pullEvents();
+
+    expect(meeting.regenerateSummary(LATER).isOk()).toBe(true);
+    expect(meeting.status).toBe('SUMMARISING');
+    expect(meeting.pullEvents()).toEqual([expect.any(MeetingSummaryRequested)]);
+    // Not again while it runs.
+    expect(meeting.regenerateSummary(LATER).unwrapErr().code).toBe('meetings.summary_not_regenerable');
+
+    // A new summary written after the corrections is no longer outdated.
+    meeting.completeSummary({ summary: 'Corrected.', keyPoints: [], now: new Date('2026-12-01T12:00:00.000Z') });
+    expect(meeting.summaryOutdated).toBe(false);
+  });
+});
+
+describe('validateCorrection', () => {
+  it('normalises whitespace and refuses blank or oversized lines', async () => {
+    const { validateCorrection } = await import('./transcript');
+    expect(validateCorrection('  Sam   will draft it. ').unwrap()).toBe('Sam will draft it.');
+    expect(validateCorrection('   ').unwrapErr().code).toBe('meetings.transcript_line_empty');
+    expect(validateCorrection('x'.repeat(2_001)).unwrapErr().code).toBe('meetings.transcript_line_too_long');
+  });
+});

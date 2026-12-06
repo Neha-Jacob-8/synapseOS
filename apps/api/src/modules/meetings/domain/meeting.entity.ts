@@ -108,6 +108,7 @@ export interface MeetingSnapshot {
   readonly uploadedAt: Date;
   readonly transcribedAt: Date | null;
   readonly summarisedAt: Date | null;
+  readonly transcriptEditedAt: Date | null;
 }
 
 /**
@@ -146,6 +147,7 @@ export class Meeting extends AggregateRoot {
     readonly uploadedAt: Date,
     private _transcribedAt: Date | null,
     private _summarisedAt: Date | null,
+    private _transcriptEditedAt: Date | null,
   ) {
     super();
   }
@@ -182,6 +184,22 @@ export class Meeting extends AggregateRoot {
   }
   get summarisedAt(): Date | null {
     return this._summarisedAt;
+  }
+  get transcriptEditedAt(): Date | null {
+    return this._transcriptEditedAt;
+  }
+
+  /**
+   * The transcript was corrected after the summary was written, so the
+   * summary (and its action items) may still reflect the misheard words.
+   */
+  get summaryOutdated(): boolean {
+    return (
+      this._transcriptEditedAt !== null &&
+      this._summarisedAt !== null &&
+      this._transcriptEditedAt > this._summarisedAt &&
+      (this._status === 'READY' || this._status === 'FAILED_SUMMARY')
+    );
   }
 
   get isProcessing(): boolean {
@@ -247,6 +265,7 @@ export class Meeting extends AggregateRoot {
         input.now,
         null,
         null,
+        null,
       ),
     );
   }
@@ -272,6 +291,7 @@ export class Meeting extends AggregateRoot {
       snapshot.uploadedAt,
       snapshot.transcribedAt,
       snapshot.summarisedAt,
+      snapshot.transcriptEditedAt,
     );
   }
 
@@ -367,6 +387,53 @@ export class Meeting extends AggregateRoot {
         'meetings.not_retryable',
       ),
     );
+  }
+
+  /**
+   * A line of the transcript was corrected (or a correction reverted). The
+   * line itself is stored by the repository, like the transcript; the
+   * aggregate records that it happened and asks for a re-index, so search
+   * finds the corrected words.
+   *
+   * Only once the transcript exists and nothing is working on it: while
+   * TRANSCRIBING it is about to be replaced wholesale, and while SUMMARISING
+   * the summary would be built from a transcript that is changing under it.
+   */
+  correctTranscript(now: Date): Result<void, ConflictError> {
+    if (this._status !== 'READY' && this._status !== 'FAILED_SUMMARY') {
+      return err(
+        new ConflictError(
+          this.hasTranscript
+            ? 'The summary is being written; try again in a moment'
+            : `This meeting has no transcript to correct yet (status: ${this._status})`,
+          'meetings.transcript_not_editable',
+        ),
+      );
+    }
+    this._transcriptEditedAt = now;
+    this.recordEvent(new MeetingIndexable(this.id, this.ownerId, now));
+    return ok(undefined);
+  }
+
+  /**
+   * Write the summary again from the current (corrected) transcript. Only the
+   * summary stage runs; the recording is not re-transcribed. Action items the
+   * uploader already accepted or discarded survive — the repository replaces
+   * only undecided ones.
+   */
+  regenerateSummary(now: Date): Result<void, ConflictError> {
+    if (this._status !== 'READY' && this._status !== 'FAILED_SUMMARY') {
+      return err(
+        new ConflictError(
+          `The summary can be regenerated only once the meeting is processed (status: ${this._status})`,
+          'meetings.summary_not_regenerable',
+        ),
+      );
+    }
+    this._status = 'SUMMARISING';
+    this._failureReason = null;
+    this.recordEvent(new MeetingSummaryRequested(this.id, this.ownerId, now));
+    return ok(undefined);
   }
 
   update(

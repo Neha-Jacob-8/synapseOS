@@ -10,6 +10,7 @@ import {
 import {
   AcceptActionItemUseCase,
   ConfirmMeetingUploadUseCase,
+  CorrectTranscriptLineUseCase,
   DiscardActionItemUseCase,
   DeleteMeetingUseCase,
   GetMeetingAudioUrlUseCase,
@@ -18,6 +19,7 @@ import {
   ListActionItemsUseCase,
   ListMeetingsUseCase,
   ProcessMeetingStageUseCase,
+  RegenerateSummaryUseCase,
   RequestMeetingUploadUseCase,
   RetryMeetingUseCase,
   UpdateMeetingUseCase,
@@ -76,6 +78,8 @@ export type { TranscriptSegment } from './domain/transcript';
     ListActionItemsUseCase,
     AcceptActionItemUseCase,
     DiscardActionItemUseCase,
+    CorrectTranscriptLineUseCase,
+    RegenerateSummaryUseCase,
 
     MeetingProcessingWorker,
   ],

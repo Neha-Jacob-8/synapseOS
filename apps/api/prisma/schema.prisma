@@ -444,10 +444,13 @@ model Meeting {
   summary   String? @db.Text
   keyPoints Json?   @map("key_points")
 
-  uploadedAt    DateTime  @default(now()) @map("uploaded_at") @db.Timestamptz(3)
-  transcribedAt DateTime? @map("transcribed_at") @db.Timestamptz(3)
-  summarisedAt  DateTime? @map("summarised_at") @db.Timestamptz(3)
-  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  uploadedAt         DateTime  @default(now()) @map("uploaded_at") @db.Timestamptz(3)
+  transcribedAt      DateTime? @map("transcribed_at") @db.Timestamptz(3)
+  summarisedAt       DateTime? @map("summarised_at") @db.Timestamptz(3)
+  /// Last manual transcript correction. Later than `summarisedAt` means the
+  /// summary predates the corrections and can be regenerated.
+  transcriptEditedAt DateTime? @map("transcript_edited_at") @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   segments    TranscriptSegment[]
   actionItems ActionItem[]
@@ -471,12 +474,16 @@ model TranscriptSegment {
   owner   Identity @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
   /// 0-based position in the transcript.
-  position Int
-  startMs  Int     @map("start_ms")
-  endMs    Int     @map("end_ms")
+  position     Int
+  startMs      Int       @map("start_ms")
+  endMs        Int       @map("end_ms")
   /// Null until a provider with diarization is used.
-  speaker  String? @db.VarChar(64)
-  text     String  @db.Text
+  speaker      String?   @db.VarChar(64)
+  text         String    @db.Text
+  /// What transcription produced, kept on the FIRST manual correction so a
+  /// correction can always be reverted. Null for a line never edited.
+  originalText String?   @map("original_text") @db.Text
+  editedAt     DateTime? @map("edited_at") @db.Timestamptz(3)
 
   @@unique([meetingId, position])
   @@index([ownerId, meetingId])

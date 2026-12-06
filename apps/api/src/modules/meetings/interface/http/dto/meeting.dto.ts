@@ -214,6 +214,17 @@ export class MeetingResponse {
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   summarisedAt!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'Last manual transcript correction.' })
+  transcriptEditedAt!: string | null;
+
+  @ApiProperty({
+    type: Boolean,
+    description:
+      'True when the transcript was corrected after the summary was written. Offer ' +
+      'POST /meetings/{id}/regenerate-summary.',
+  })
+  summaryOutdated!: boolean;
 }
 
 export class MeetingPageResponse {
@@ -231,6 +242,9 @@ export class MeetingPageResponse {
 }
 
 export class TranscriptSegmentResponse {
+  @ApiProperty({ type: Number, description: 'The line number, from 0 — the address for corrections.' })
+  position!: number;
+
   @ApiProperty({ type: Number, description: 'Milliseconds from the start of the recording.' })
   startMs!: number;
 
@@ -245,6 +259,23 @@ export class TranscriptSegmentResponse {
   speaker!: string | null;
 
   @ApiProperty({ type: String })
+  text!: string;
+
+  @ApiProperty({ type: Boolean, description: 'True when a person corrected this line.' })
+  edited!: boolean;
+
+  @ApiProperty({ type: String, nullable: true, description: 'What transcription produced, when the line was corrected.' })
+  originalText!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  editedAt!: string | null;
+}
+
+export class CorrectTranscriptLineDto {
+  @ApiProperty({ type: String, minLength: 1, maxLength: 2_000, example: 'Sam will draft the rollback runbook by Friday.' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(2_000)
   text!: string;
 }
 

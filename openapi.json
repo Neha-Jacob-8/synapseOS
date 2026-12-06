@@ -1671,6 +1671,152 @@
         ]
       }
     },
+    "/api/v1/meetings/{meetingId}/transcript/segments/{position}": {
+      "patch": {
+        "description": "Fix a misheard word or name. The original is kept for revert, and search is updated with the corrected text. The summary is not rewritten automatically — the meeting then reports `summaryOutdated: true`. Refused (409) while the meeting is being processed.",
+        "operationId": "Meetings_correctLine",
+        "parameters": [
+          {
+            "name": "meetingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "position",
+            "required": true,
+            "in": "path",
+            "description": "The line number, from 0.",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectTranscriptLineDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptSegmentResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The meeting is being processed, or has no transcript yet."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Correct one line of the transcript",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
+    "/api/v1/meetings/{meetingId}/transcript/segments/{position}/revert": {
+      "post": {
+        "operationId": "Meetings_revertLine",
+        "parameters": [
+          {
+            "name": "meetingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "position",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptSegmentResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Restore a corrected line to what transcription produced",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
+    "/api/v1/meetings/{meetingId}/regenerate-summary": {
+      "post": {
+        "description": "Re-runs only the summary stage (the recording is not re-transcribed). Action items already accepted or discarded are kept with their tasks; only undecided ones are replaced.",
+        "operationId": "Meetings_regenerateSummary",
+        "parameters": [
+          {
+            "name": "meetingId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The meeting is still being processed."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Write the summary again from the current transcript",
+        "tags": [
+          "meetings"
+        ]
+      }
+    },
     "/api/v1/meetings/{meetingId}/retry": {
       "post": {
         "description": "From FAILED_TRANSCRIPTION re-runs transcription; from FAILED_SUMMARY re-runs only the summary, keeping the transcript.",
@@ -3228,6 +3374,16 @@
             "type": "string",
             "nullable": true,
             "format": "date-time"
+          },
+          "transcriptEditedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "Last manual transcript correction."
+          },
+          "summaryOutdated": {
+            "type": "boolean",
+            "description": "True when the transcript was corrected after the summary was written. Offer POST /meetings/{id}/regenerate-summary."
           }
         },
         "required": [
@@ -3250,7 +3406,9 @@
           "keyPoints",
           "uploadedAt",
           "transcribedAt",
-          "summarisedAt"
+          "summarisedAt",
+          "transcriptEditedAt",
+          "summaryOutdated"
         ]
       },
       "MeetingPageResponse": {
@@ -3282,6 +3440,10 @@
       "TranscriptSegmentResponse": {
         "type": "object",
         "properties": {
+          "position": {
+            "type": "number",
+            "description": "The line number, from 0 — the address for corrections."
+          },
           "startMs": {
             "type": "number",
             "description": "Milliseconds from the start of the recording."
@@ -3296,13 +3458,31 @@
           },
           "text": {
             "type": "string"
+          },
+          "edited": {
+            "type": "boolean",
+            "description": "True when a person corrected this line."
+          },
+          "originalText": {
+            "type": "string",
+            "nullable": true,
+            "description": "What transcription produced, when the line was corrected."
+          },
+          "editedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
           }
         },
         "required": [
+          "position",
           "startMs",
           "endMs",
           "speaker",
-          "text"
+          "text",
+          "edited",
+          "originalText",
+          "editedAt"
         ]
       },
       "TranscriptResponse": {
@@ -3366,6 +3546,20 @@
             "description": "Send null to clear."
           }
         }
+      },
+      "CorrectTranscriptLineDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "example": "Sam will draft the rollback runbook by Friday."
+          }
+        },
+        "required": [
+          "text"
+        ]
       },
       "ActionItemResponse": {
         "type": "object",

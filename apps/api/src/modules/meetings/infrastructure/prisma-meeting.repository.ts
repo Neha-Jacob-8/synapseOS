@@ -5,7 +5,7 @@ import { PrismaService } from '../../../shared/persistence/prisma.service';
 import { RequestContextService } from '../../../shared/request-context/request-context.module';
 import type { ProposedActionItem } from '../domain/action-item.entity';
 import { Meeting } from '../domain/meeting.entity';
-import type { TranscriptSegment } from '../domain/transcript';
+import type { TranscriptLine, TranscriptSegment } from '../domain/transcript';
 import {
   MeetingRepository,
   type MeetingPage,
@@ -33,7 +33,18 @@ const toMeeting = (row: MeetingRow): Meeting =>
     uploadedAt: row.uploadedAt,
     transcribedAt: row.transcribedAt,
     summarisedAt: row.summarisedAt,
+    transcriptEditedAt: row.transcriptEditedAt,
   });
+
+const LINE_SELECT = {
+  position: true,
+  startMs: true,
+  endMs: true,
+  speaker: true,
+  text: true,
+  originalText: true,
+  editedAt: true,
+} as const;
 
 const toStringArray = (value: Prisma.JsonValue | null): string[] | null =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : null;
@@ -85,18 +96,47 @@ export class PrismaMeetingRepository extends MeetingRepository {
     return { items: items.map(toMeeting), total };
   }
 
-  async findTranscript(
-    scope: WorkspaceScope,
-    id: MeetingId,
-  ): Promise<readonly TranscriptSegment[] | null> {
+  async findTranscript(scope: WorkspaceScope, id: MeetingId): Promise<readonly TranscriptLine[] | null> {
     // The owner predicate is on the segments themselves (§1.3 invariant 4),
     // not inferred from a meeting lookup done elsewhere.
-    const rows = await this.prisma.transcriptSegment.findMany({
+    return this.prisma.transcriptSegment.findMany({
       where: { meetingId: id, ownerId: scope.subjectUserId },
       orderBy: { position: 'asc' },
-      select: { startMs: true, endMs: true, speaker: true, text: true },
+      select: LINE_SELECT,
     });
-    return rows;
+  }
+
+  async saveTranscriptCorrection(
+    scope: WorkspaceScope,
+    meeting: Meeting,
+    position: number,
+    text: string | null,
+  ): Promise<TranscriptLine | null> {
+    const events = meeting.pullEvents();
+    return this.prisma.$transaction(async (tx) => {
+      const line = await tx.transcriptSegment.findFirst({
+        where: { meetingId: meeting.id, ownerId: scope.subjectUserId, position },
+        select: { id: true, text: true, originalText: true },
+      });
+      if (line === null) return null;
+
+      const updated = await tx.transcriptSegment.update({
+        where: { id: line.id },
+        data:
+          text === null
+            ? // Revert: back to what transcription produced, if it was ever changed.
+              { text: line.originalText ?? line.text, originalText: null, editedAt: null }
+            : {
+                text,
+                // Kept on the FIRST correction only, so revert always reaches the machine text.
+                originalText: line.originalText ?? line.text,
+                editedAt: meeting.transcriptEditedAt,
+              },
+        select: LINE_SELECT,
+      });
+      await this.writeAggregate(tx, meeting, scope.subjectUserId, events);
+      return updated;
+    });
   }
 
   save(scope: WorkspaceScope, meeting: Meeting): Promise<void> {
@@ -132,37 +172,9 @@ export class PrismaMeetingRepository extends MeetingRepository {
   ): Promise<void> {
     const events = meeting.pullEvents();
 
-    const data = {
-      title: meeting.title,
-      recordedAt: meeting.recordedAt,
-      status: meeting.status,
-      failureReason: meeting.failureReason,
-      detectedLanguage: meeting.detectedLanguage,
-      durationMs: meeting.durationMs,
-      segmentCount: meeting.segmentCount,
-      transcribedAt: meeting.transcribedAt,
-      summary: meeting.summary,
-      keyPoints: meeting.keyPoints === null ? Prisma.DbNull : meeting.keyPoints,
-      summarisedAt: meeting.summarisedAt,
-    };
-
     await this.prisma.$transaction(
       async (tx) => {
-        await tx.meeting.upsert({
-          where: { id: meeting.id },
-          create: {
-            id: meeting.id,
-            ownerId,
-            filename: meeting.filename,
-            mimeType: meeting.mimeType,
-            sizeBytes: meeting.sizeBytes,
-            storageKey: meeting.storageKey,
-            languageHint: meeting.languageHint,
-            uploadedAt: meeting.uploadedAt,
-            ...data,
-          },
-          update: data,
-        });
+        await this.writeAggregate(tx, meeting, ownerId, events);
 
         if (transcript !== undefined) {
           // Replace, never append: a redelivered job must not double the
@@ -184,17 +196,26 @@ export class PrismaMeetingRepository extends MeetingRepository {
         }
 
         if (actionItems !== undefined) {
-          // Replace, never append, for the same reason. Only the SUMMARISE
-          // stage writes these, and it runs only while the meeting is
-          // SUMMARISING — before any item can have been accepted — so nothing
-          // the uploader decided is ever replaced.
-          await tx.actionItem.deleteMany({ where: { meetingId: meeting.id } });
-          if (actionItems.length > 0) {
+          // Replace, never append, for the same reason — but only what is
+          // still UNDECIDED. A regenerated summary (after transcript
+          // corrections) must not undo what the uploader already accepted or
+          // discarded, nor orphan the tasks made from it. New proposals that
+          // repeat a decided item are dropped, and numbering continues after
+          // the kept items so positions never collide.
+          const decided = await tx.actionItem.findMany({
+            where: { meetingId: meeting.id, status: { not: 'PROPOSED' } },
+            select: { position: true, description: true },
+          });
+          await tx.actionItem.deleteMany({ where: { meetingId: meeting.id, status: 'PROPOSED' } });
+          const known = new Set(decided.map((item) => item.description.trim().toLowerCase()));
+          const fresh = actionItems.filter((item) => !known.has(item.description.trim().toLowerCase()));
+          const firstPosition = decided.length === 0 ? 0 : Math.max(...decided.map((item) => item.position)) + 1;
+          if (fresh.length > 0) {
             await tx.actionItem.createMany({
-              data: actionItems.map((item, position) => ({
+              data: fresh.map((item, offset) => ({
+                position: firstPosition + offset,
                 meetingId: meeting.id,
                 ownerId,
-                position,
                 description: item.description,
                 assigneeName: item.assigneeName,
                 dueHint: item.dueHint,
@@ -203,23 +224,62 @@ export class PrismaMeetingRepository extends MeetingRepository {
             });
           }
         }
-
-        if (events.length > 0) {
-          await tx.outboxEvent.createMany({
-            data: events.map((event) => ({
-              eventName: event.eventName,
-              aggregateType: 'Meeting',
-              aggregateId: meeting.id,
-              payload: JSON.parse(JSON.stringify(event)) as Prisma.InputJsonValue,
-              correlationId: this.context.correlationId ?? null,
-              occurredAt: event.occurredAt,
-            })),
-          });
-        }
       },
       // Writing a long transcript can outlast Prisma's 5-second default.
       { timeout: 30_000 },
     );
+  }
+
+  /** The meeting row and its recorded events, inside the caller's transaction. */
+  private async writeAggregate(
+    tx: Prisma.TransactionClient,
+    meeting: Meeting,
+    ownerId: string,
+    events: ReturnType<Meeting['pullEvents']>,
+  ): Promise<void> {
+    const data = {
+      title: meeting.title,
+      recordedAt: meeting.recordedAt,
+      status: meeting.status,
+      failureReason: meeting.failureReason,
+      detectedLanguage: meeting.detectedLanguage,
+      durationMs: meeting.durationMs,
+      segmentCount: meeting.segmentCount,
+      transcribedAt: meeting.transcribedAt,
+      summary: meeting.summary,
+      keyPoints: meeting.keyPoints === null ? Prisma.DbNull : meeting.keyPoints,
+      summarisedAt: meeting.summarisedAt,
+      transcriptEditedAt: meeting.transcriptEditedAt,
+    };
+
+    await tx.meeting.upsert({
+      where: { id: meeting.id },
+      create: {
+        id: meeting.id,
+        ownerId,
+        filename: meeting.filename,
+        mimeType: meeting.mimeType,
+        sizeBytes: meeting.sizeBytes,
+        storageKey: meeting.storageKey,
+        languageHint: meeting.languageHint,
+        uploadedAt: meeting.uploadedAt,
+        ...data,
+      },
+      update: data,
+    });
+
+    if (events.length > 0) {
+      await tx.outboxEvent.createMany({
+        data: events.map((event) => ({
+          eventName: event.eventName,
+          aggregateType: 'Meeting',
+          aggregateId: meeting.id,
+          payload: JSON.parse(JSON.stringify(event)) as Prisma.InputJsonValue,
+          correlationId: this.context.correlationId ?? null,
+          occurredAt: event.occurredAt,
+        })),
+      });
+    }
   }
 
   /** Row, segments (by cascade) and a search-removal event, in one transaction. */

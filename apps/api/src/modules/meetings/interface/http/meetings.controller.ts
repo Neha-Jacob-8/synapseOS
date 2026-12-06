@@ -1,3 +1,4 @@
+import { RateLimit } from '../../../../shared/rate-limit/rate-limit';
 import {
   Body,
   Controller,
@@ -21,9 +22,11 @@ import {
 import { RequiresWorkspaceScope, Scope } from '../../../../shared/auth';
 import type { ActionItem } from '../../domain/action-item.entity';
 import type { Meeting } from '../../domain/meeting.entity';
+import type { TranscriptLine } from '../../domain/transcript';
 import {
   AcceptActionItemUseCase,
   ConfirmMeetingUploadUseCase,
+  CorrectTranscriptLineUseCase,
   DeleteMeetingUseCase,
   DiscardActionItemUseCase,
   GetMeetingAudioUrlUseCase,
@@ -31,6 +34,7 @@ import {
   GetTranscriptUseCase,
   ListActionItemsUseCase,
   ListMeetingsUseCase,
+  RegenerateSummaryUseCase,
   RequestMeetingUploadUseCase,
   RetryMeetingUseCase,
   UpdateMeetingUseCase,
@@ -40,6 +44,8 @@ import {
   ActionItemListResponse,
   ActionItemResponse,
   AudioUrlResponse,
+  CorrectTranscriptLineDto,
+  TranscriptSegmentResponse,
   ListMeetingsQueryDto,
   MeetingPageResponse,
   MeetingResponse,
@@ -75,6 +81,8 @@ export class MeetingsController {
     private readonly listActionItems: ListActionItemsUseCase,
     private readonly acceptActionItem: AcceptActionItemUseCase,
     private readonly discardActionItem: DiscardActionItemUseCase,
+    private readonly correctTranscriptLine: CorrectTranscriptLineUseCase,
+    private readonly regenerate: RegenerateSummaryUseCase,
   ) {}
 
   @Post('upload-url')
@@ -181,12 +189,7 @@ export class MeetingsController {
       meetingId: meeting.id,
       detectedLanguage: meeting.detectedLanguage,
       durationMs: meeting.durationMs,
-      segments: segments.map((segment) => ({
-        startMs: segment.startMs,
-        endMs: segment.endMs,
-        speaker: segment.speaker,
-        text: segment.text,
-      })),
+      segments: segments.map(toLineResponse),
     };
   }
 
@@ -223,6 +226,66 @@ export class MeetingsController {
             ? null
             : new Date(body.recordedAt),
     });
+    if (result.isErr()) throw result.unwrapErr();
+    return toResponse(result.unwrap());
+  }
+
+  @Patch(':meetingId/transcript/segments/:position')
+  @ApiParam({ name: 'meetingId', format: 'uuid' })
+  @ApiParam({ name: 'position', type: Number, description: 'The line number, from 0.' })
+  @ApiOperation({
+    summary: 'Correct one line of the transcript',
+    description:
+      'Fix a misheard word or name. The original is kept for revert, and search is updated ' +
+      'with the corrected text. The summary is not rewritten automatically — the meeting then ' +
+      'reports `summaryOutdated: true`. Refused (409) while the meeting is being processed.',
+  })
+  @ApiResponse({ status: 200, type: TranscriptSegmentResponse })
+  @ApiResponse({ status: 409, description: 'The meeting is being processed, or has no transcript yet.' })
+  async correctLine(
+    @Scope() scope: WorkspaceScope,
+    @Param('meetingId') meetingId: string,
+    @Param('position') position: string,
+    @Body() body: CorrectTranscriptLineDto,
+  ): Promise<TranscriptSegmentResponse> {
+    const result = await this.correctTranscriptLine.execute(scope, parseMeetingId(meetingId), parsePosition(position), body.text);
+    if (result.isErr()) throw result.unwrapErr();
+    return toLineResponse(result.unwrap());
+  }
+
+  @Post(':meetingId/transcript/segments/:position/revert')
+  @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: 'meetingId', format: 'uuid' })
+  @ApiParam({ name: 'position', type: Number })
+  @ApiOperation({ summary: 'Restore a corrected line to what transcription produced' })
+  @ApiResponse({ status: 200, type: TranscriptSegmentResponse })
+  async revertLine(
+    @Scope() scope: WorkspaceScope,
+    @Param('meetingId') meetingId: string,
+    @Param('position') position: string,
+  ): Promise<TranscriptSegmentResponse> {
+    const result = await this.correctTranscriptLine.execute(scope, parseMeetingId(meetingId), parsePosition(position), null);
+    if (result.isErr()) throw result.unwrapErr();
+    return toLineResponse(result.unwrap());
+  }
+
+  @Post(':meetingId/regenerate-summary')
+  @HttpCode(HttpStatus.OK)
+  @RateLimit('model')
+  @ApiParam({ name: 'meetingId', format: 'uuid' })
+  @ApiOperation({
+    summary: 'Write the summary again from the current transcript',
+    description:
+      'Re-runs only the summary stage (the recording is not re-transcribed). Action items ' +
+      'already accepted or discarded are kept with their tasks; only undecided ones are replaced.',
+  })
+  @ApiResponse({ status: 200, type: MeetingResponse })
+  @ApiResponse({ status: 409, description: 'The meeting is still being processed.' })
+  async regenerateSummary(
+    @Scope() scope: WorkspaceScope,
+    @Param('meetingId') meetingId: string,
+  ): Promise<MeetingResponse> {
+    const result = await this.regenerate.execute(scope, parseMeetingId(meetingId));
     if (result.isErr()) throw result.unwrapErr();
     return toResponse(result.unwrap());
   }
@@ -362,6 +425,27 @@ const toResponse = (meeting: Meeting): MeetingResponse => ({
   uploadedAt: meeting.uploadedAt.toISOString(),
   transcribedAt: meeting.transcribedAt?.toISOString() ?? null,
   summarisedAt: meeting.summarisedAt?.toISOString() ?? null,
+  transcriptEditedAt: meeting.transcriptEditedAt?.toISOString() ?? null,
+  summaryOutdated: meeting.summaryOutdated,
+});
+
+const parsePosition = (value: string): number => {
+  const position = Number(value);
+  if (!Number.isInteger(position) || position < 0 || position > 1_000_000) {
+    throw new ValidationError('position must be a line number from 0', 'request.invalid_position');
+  }
+  return position;
+};
+
+const toLineResponse = (line: TranscriptLine): TranscriptSegmentResponse => ({
+  position: line.position,
+  startMs: line.startMs,
+  endMs: line.endMs,
+  speaker: line.speaker,
+  text: line.text,
+  edited: line.editedAt !== null,
+  originalText: line.originalText,
+  editedAt: line.editedAt?.toISOString() ?? null,
 });
 
 const parseActionItemId = (value: string): ActionItemId => {
