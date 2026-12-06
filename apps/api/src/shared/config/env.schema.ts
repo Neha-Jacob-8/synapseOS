@@ -168,13 +168,16 @@ export const envSchema = z
      * rank fusion then scores adjacent ranks almost identically (1/61 vs
      * 1/62), so the noise arrives looking as confident as the signal.
      *
-     * 0.25 sits well below the observed good match and well above the noise.
-     * It is EMPIRICAL and corpus-dependent, which is why it is configuration:
-     * raise it if weak matches surface, lower it if semantic search stops
-     * finding things keyword search misses — which is the entire reason it
-     * exists.
+     * 0.20, chosen by the relevance eval (test/eval/search-relevance.eval.ts):
+     * at 0.25 a true paraphrase match ("who gets woken up at night if
+     * production breaks" → the on-call rota, cosine 0.209) was cut, giving
+     * semantic recall@10 0.98; at 0.20 recall is 1.00 at a cost of 0.75 weak
+     * results per unanswerable question (0.38 at 0.25; 1.88 at 0.15). It is
+     * EMPIRICAL and corpus-dependent, which is why it is configuration: rerun
+     * the eval after changing the embedding model, then raise it if weak
+     * matches surface, lower it if real matches go missing.
      */
-    SEARCH_MIN_SIMILARITY: z.coerce.number().min(-1).max(1).default(0.25),
+    SEARCH_MIN_SIMILARITY: z.coerce.number().min(-1).max(1).default(0.2),
 
     /**
      * Configurable, not hardcoded: Groq's hosted model lineup changes, and a
