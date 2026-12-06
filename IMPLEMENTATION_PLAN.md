@@ -1300,6 +1300,10 @@ internal harness only.
 > meeting → task and produced two pending tasks, nothing created ✓ (one run
 > read "last" as "previous"; the prompt now says "last" means most recent, and
 > the re-run on 2026-12-06 passed).
+> A headless-browser run of the whole web client on 2026-12-06 — browser
+> uploads, live transcription and summary, accepting action items, the
+> assistant with a confirmed proposal, sign-out, and HR elevated access with
+> its audit entry — passed all 16 steps.
 > Context editing/compaction is implemented as a bounded history window
 > (20 messages / 24k characters, oldest dropped first), not provider-side.
 
