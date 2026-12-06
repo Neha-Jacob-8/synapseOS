@@ -52,7 +52,12 @@ and 4 hours. SynapseOS transcribes it, then writes a summary, key points and
   meeting's record.
 
 Transcription can mishear names and technical terms, especially on poor
-audio. The transcript is always shown next to the summary so you can check.
+audio. The transcript is always shown next to the summary so you can check,
+and you can **correct any line** with the pencil next to it — search then
+finds the corrected words, and you can revert to the original at any time.
+After correcting, **Regenerate summary** rewrites the summary from the
+corrected transcript. Action items you already accepted or discarded stay as
+they are; only undecided ones are replaced.
 
 ## Search
 
