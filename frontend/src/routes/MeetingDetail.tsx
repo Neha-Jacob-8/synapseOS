@@ -52,18 +52,27 @@ export default function MeetingDetail() {
     },
   });
 
-  /** The audio URL is short-lived, so it is fetched on first play, not on load. */
+  /**
+   * The audio URL is short-lived, so it is fetched on first play, not on load.
+   * The element's src is set here and NOT bound through React: React setting
+   * the same URL again after render restarts the load and aborts the play()
+   * in flight ("play() request was interrupted by a new load request").
+   */
   const playFrom = async (ms: number) => {
-    let url = audioUrl;
-    if (url === null) {
-      url = (await meetings.audioUrl(id)).url;
+    const element = audio.current;
+    if (element === null) return;
+    if (audioUrl === null) {
+      const { url } = await meetings.audioUrl(id);
+      element.src = url;
       setAudioUrl(url);
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise<void>((resolve, reject) => {
+        element.addEventListener('loadedmetadata', () => resolve(), { once: true });
+        element.addEventListener('error', () => reject(new Error('The recording could not be loaded')), { once: true });
+      });
     }
-    if (audio.current) {
-      audio.current.currentTime = ms / 1000;
-      void audio.current.play();
-    }
+    element.currentTime = ms / 1000;
+    // Browsers may refuse autoplay; the controls are visible either way.
+    element.play().catch(() => undefined);
   };
 
   if (isLoading) return <div className="flex justify-center py-20"><Loader2 className="h-6 w-6 animate-spin text-text-muted" /></div>;
@@ -130,7 +139,7 @@ export default function MeetingDetail() {
         </p>
       )}
 
-      <audio ref={audio} src={audioUrl ?? undefined} controls={audioUrl !== null} className="w-full" />
+      <audio ref={audio} controls={audioUrl !== null} className={audioUrl === null ? 'hidden' : 'w-full'} />
       {audioUrl === null && meeting.status !== 'AWAITING_UPLOAD' && (
         <Button variant="secondary" size="sm" onClick={() => void playFrom(0)}>Play recording</Button>
       )}

@@ -1297,9 +1297,9 @@ internal harness only.
 > prove `WorkspaceScope` has no widening method. Live (`test:eval`): routing
 > **90.0% (36/40)** scored over whole turns; multi-domain reply citing both
 > domains ✓; "create tasks from my last meeting's action items" sequenced
-> meeting → task and produced two pending tasks, nothing created ✓ (first
-> run; a later run read "last" as "previous", fixed in the prompt, and the
-> re-check was blocked by the Groq free-tier daily quota — re-run it).
+> meeting → task and produced two pending tasks, nothing created ✓ (one run
+> read "last" as "previous"; the prompt now says "last" means most recent, and
+> the re-run on 2026-12-06 passed).
 > Context editing/compaction is implemented as a bounded history window
 > (20 messages / 24k characters, oldest dropped first), not provider-side.
 
