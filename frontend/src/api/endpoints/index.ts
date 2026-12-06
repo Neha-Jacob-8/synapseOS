@@ -1,5 +1,5 @@
 import { apiClient } from '../client';
-import { AcceptActionItemDto, ActionItemResponse, ChatTurnResponse, ConversationDetailResponse, ConversationResponse, DashboardResponse, MeetingPageResponse, MeetingResponse, MeetingUploadTicketResponse, PendingActionResponse, RecommendationsResponse, TranscriptResponse, LogInDto, SessionResponse, LogOutDto, ChangePasswordDto, ActorResponse, AuditEntryResponse, CreateAccountDto, TemporaryCredentialResponse, AccountResponse, CreateTaskDto, TaskResponse, TaskPageResponse, TaskSummaryResponse, UpdateTaskDto, ChangeTaskStatusDto, RequestUploadDto, UploadTicketResponse, DocumentResponse, DocumentPageResponse, DownloadUrlResponse, SearchResponse } from '../types';
+import { TranscriptSegmentResponse, AcceptActionItemDto, ActionItemResponse, ChatTurnResponse, ConversationDetailResponse, ConversationResponse, DashboardResponse, MeetingPageResponse, MeetingResponse, MeetingUploadTicketResponse, PendingActionResponse, RecommendationsResponse, TranscriptResponse, LogInDto, SessionResponse, LogOutDto, ChangePasswordDto, ActorResponse, AuditEntryResponse, CreateAccountDto, TemporaryCredentialResponse, AccountResponse, CreateTaskDto, TaskResponse, TaskPageResponse, TaskSummaryResponse, UpdateTaskDto, ChangeTaskStatusDto, RequestUploadDto, UploadTicketResponse, DocumentResponse, DocumentPageResponse, DownloadUrlResponse, SearchResponse } from '../types';
 
 // AUTH
 export const auth = {
@@ -65,6 +65,12 @@ export const meetings = {
     apiClient.patch<MeetingResponse>(`/api/v1/meetings/${id}`, data).then(res => res.data),
   retry: (id: string) => apiClient.post<MeetingResponse>(`/api/v1/meetings/${id}/retry`).then(res => res.data),
   remove: (id: string) => apiClient.delete<void>(`/api/v1/meetings/${id}`).then(res => res.data),
+  correctLine: (id: string, position: number, text: string) =>
+    apiClient.patch<TranscriptSegmentResponse>(`/api/v1/meetings/${id}/transcript/segments/${position}`, { text }).then(res => res.data),
+  revertLine: (id: string, position: number) =>
+    apiClient.post<TranscriptSegmentResponse>(`/api/v1/meetings/${id}/transcript/segments/${position}/revert`).then(res => res.data),
+  regenerateSummary: (id: string) =>
+    apiClient.post<MeetingResponse>(`/api/v1/meetings/${id}/regenerate-summary`).then(res => res.data),
   actionItems: (id: string) =>
     apiClient.get<{ items: ActionItemResponse[] }>(`/api/v1/meetings/${id}/action-items`).then(res => res.data.items),
   acceptActionItem: (meetingId: string, itemId: string, data: AcceptActionItemDto = {}) =>

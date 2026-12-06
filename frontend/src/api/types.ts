@@ -209,6 +209,9 @@ export interface MeetingResponse {
   uploadedAt: string;
   transcribedAt: string | null;
   summarisedAt: string | null;
+  transcriptEditedAt: string | null;
+  /** The transcript was corrected after the summary was written. */
+  summaryOutdated: boolean;
 }
 
 export interface MeetingPageResponse {
@@ -225,10 +228,14 @@ export interface MeetingUploadTicketResponse {
 }
 
 export interface TranscriptSegmentResponse {
+  position: number;
   startMs: number;
   endMs: number;
   speaker: string | null;
   text: string;
+  edited: boolean;
+  originalText: string | null;
+  editedAt: string | null;
 }
 
 export interface TranscriptResponse {
