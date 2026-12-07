@@ -1471,7 +1471,7 @@ end-to-end run passes against the Python API.
 | 1 | Foundation: config (same variables and production rules), problem+json errors, request ids, security headers, CORS, structured logging, health probes, Alembic baseline (replays the Prisma migrations — schema verified identical by `pg_dump` diff), architecture rules (import-linter + a cross-module check, each proven to reject bad code), CI job | ✅ 2/54 |
 | 2 | Identity & access (Argon2id hashes and HS256 tokens interchangeable with the TypeScript implementation — proven against values it produced), refresh rotation with reuse detection, Redis denylist, `WorkspaceScope`, audit trail, rate limiting, the guard chain as one secure-by-default dependency | ✅ 13/54 |
 | 3 | Tasks (state machine, filters, sorting, pagination, transactional outbox writes in the TypeScript payload shape) | ✅ 20/54 |
-| 4 | Outbox, job queue, documents | ⬜ |
+| 4 | Redis job queue (job-id dedup, 5 attempts with exponential backoff, dead-letter list — BullMQ's guarantees), outbox relay (same routes, at-least-once, oldest first, stuck-event count), object storage on S3/RustFS (presigned PUT with signed length, forced-download GET), documents (two-step upload verified against storage, byte-sniffed types, PDF/DOCX/text extraction, staged EXTRACT → SUMMARISE pipeline with retry-from-last-durable-point, Groq summariser), in-process workers gated by `OUTBOX_RELAY_ENABLED` | ✅ 27/54 |
 | 5 | Search (keyword, semantic, RRF) + relevance eval | ⬜ |
 | 6 | Meetings (ffmpeg, Groq Whisper, summaries, action items, corrections) | ⬜ |
 | 7 | Assistant (agents, orchestrator, confirmations, SSE) | ⬜ |
