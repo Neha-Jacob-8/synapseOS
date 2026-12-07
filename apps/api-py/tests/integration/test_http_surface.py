@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 
 from synapseos.app import create_app
+from synapseos.infra.http.auth import route_policy
 from synapseos.kernel import ConflictError, NotFoundError
 from tests.conftest import make_settings
 
@@ -19,18 +20,22 @@ def _app(**overrides: str) -> FastAPI:
 
     # Routes that exist only to exercise the error mapping.
     @app.get("/api/v1/_probe/not-found")
+    @route_policy(public=True)
     async def not_found() -> None:
         raise NotFoundError("Task", "tasks.not_found")
 
     @app.get("/api/v1/_probe/conflict")
+    @route_policy(public=True)
     async def conflict() -> None:
         raise ConflictError("Already done", "tasks.already_done", {"taskId": "t-1"})
 
     @app.get("/api/v1/_probe/crash")
+    @route_policy(public=True)
     async def crash() -> None:
         raise RuntimeError("database password is hunter2")
 
     @app.get("/api/v1/_probe/query")
+    @route_policy(public=True)
     async def query(limit: int) -> dict[str, int]:
         return {"limit": limit}
 
