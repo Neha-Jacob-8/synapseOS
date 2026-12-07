@@ -14,17 +14,19 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from synapseos.infra.config import Settings
 from synapseos.infra.db import create_engine
-from synapseos.infra.jobs import JobQueues, Worker
+from synapseos.infra.embedding import JinaEmbeddingProvider
+from synapseos.infra.jobs import JobQueues, Periodic, Worker
 from synapseos.infra.outbox_relay import OutboxRelay
 from synapseos.infra.rate_limit import RateLimiter
 from synapseos.infra.storage import S3AudioStorage, S3BucketStorage, create_s3_client
-from synapseos.kernel import AccessPolicy, AudioStorage, Clock, FileStorage, SystemClock
+from synapseos.kernel import AccessPolicy, AudioStorage, Clock, EmbeddingProvider, FileStorage, SystemClock
 from synapseos.modules.audit.infrastructure.wiring import AuditServices, build_audit
 from synapseos.modules.documents.infrastructure.groq_summariser import GroqDocumentSummariser
 from synapseos.modules.documents.infrastructure.wiring import DocumentServices, build_documents
 from synapseos.modules.health import HealthProbe
 from synapseos.modules.health.infrastructure.database_probe import DatabaseHealthProbe
 from synapseos.modules.identity.infrastructure.wiring import IdentityServices, build_identity
+from synapseos.modules.search.infrastructure.wiring import SearchServices, build_search
 from synapseos.modules.tasks.infrastructure.wiring import TaskServices, build_tasks
 
 
@@ -44,10 +46,12 @@ class Container:
     audio_storage: AudioStorage
     queues: JobQueues
     relay: OutboxRelay
+    embeddings: EmbeddingProvider
     audit: AuditServices
     identity: IdentityServices
     tasks: TaskServices
     documents: DocumentServices
+    search: SearchServices
     health_probes: list[HealthProbe] = field(default_factory=list)
 
     @classmethod
@@ -60,6 +64,9 @@ class Container:
         s3 = create_s3_client(settings)
         storage = S3BucketStorage(s3, settings.STORAGE_BUCKET_DOCUMENTS)
         queues = JobQueues(redis)
+        embeddings = JinaEmbeddingProvider(
+            settings.JINA_API_KEY, settings.JINA_EMBEDDING_MODEL, settings.JINA_EMBEDDING_DIMENSIONS
+        )
         return cls(
             settings=settings,
             engine=engine,
@@ -71,6 +78,7 @@ class Container:
             audio_storage=S3AudioStorage(s3, settings.STORAGE_BUCKET_AUDIO),
             queues=queues,
             relay=OutboxRelay(engine, queues),
+            embeddings=embeddings,
             audit=audit,
             identity=build_identity(
                 settings=settings, db=engine, redis=redis, clock=clock, audit=audit.trail, policy=policy
@@ -79,12 +87,15 @@ class Container:
             documents=build_documents(
                 settings=settings, db=engine, storage=storage, queues=queues, clock=clock
             ),
+            search=build_search(
+                db=engine, queues=queues, embeddings=embeddings, min_similarity=settings.SEARCH_MIN_SIMILARITY
+            ),
             health_probes=[DatabaseHealthProbe(engine)],
         )
 
     @property
-    def workers(self) -> list[Worker]:
-        return [self.documents.worker]
+    def workers(self) -> list[Worker | Periodic]:
+        return [self.documents.worker, self.search.worker, self.search.backfill_sweep]
 
     async def start_background(self) -> None:
         """The relay and the queue workers, in-process. Gated by
@@ -103,5 +114,7 @@ class Container:
         await self.stop_background()
         if isinstance(self.documents.summariser, GroqDocumentSummariser):
             await self.documents.summariser.aclose()
+        if isinstance(self.embeddings, JinaEmbeddingProvider):
+            await self.embeddings.aclose()
         await self.redis.aclose()
         await self.engine.dispose()

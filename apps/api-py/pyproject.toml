@@ -45,7 +45,9 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
-addopts = "-q"
+# Live evals call third-party models and are run deliberately: -m eval
+addopts = "-q -m 'not eval'"
+markers = ["eval: live evaluation against a real model provider; not part of the default run"]
 
 [tool.ruff]
 line-length = 110
@@ -109,5 +111,6 @@ containers = [
   "synapseos.modules.documents",
   "synapseos.modules.health",
   "synapseos.modules.identity",
+  "synapseos.modules.search",
   "synapseos.modules.tasks",
 ]
