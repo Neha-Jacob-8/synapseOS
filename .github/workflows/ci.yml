@@ -285,6 +285,33 @@ jobs:
         with:
           python-version: '3.12'
 
+      # Same storage setup as the TypeScript job: the documents suite PUTs to
+      # real presigned URLs.
+      - name: Start object storage
+        env:
+          AWS_ACCESS_KEY_ID: synapseos
+          AWS_SECRET_ACCESS_KEY: synapseos_dev_password
+          AWS_DEFAULT_REGION: us-east-1
+          AWS_ENDPOINT_URL: http://localhost:9000
+        run: |
+          docker run -d --name storage -p 9000:9000 \
+            -e RUSTFS_ACCESS_KEY=synapseos \
+            -e RUSTFS_SECRET_KEY=synapseos_dev_password \
+            -e RUSTFS_VOLUMES=/data \
+            rustfs/rustfs:1.0.7
+
+          aws configure set default.s3.addressing_style path
+          ready=no
+          for _ in $(seq 1 30); do
+            if aws s3api list-buckets >/dev/null 2>&1; then ready=yes; break; fi
+            sleep 1
+          done
+          if [ "$ready" != yes ]; then docker logs storage; exit 1; fi
+
+          for bucket in synapseos-documents synapseos-audio; do
+            aws s3api create-bucket --bucket "$bucket"
+          done
+
       - name: Install
         run: uv sync --frozen
 

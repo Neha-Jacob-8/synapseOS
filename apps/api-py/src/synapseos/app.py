@@ -20,6 +20,7 @@ from synapseos.infra.http.middleware import HttpSurfaceMiddleware
 from synapseos.infra.http.problems import install_problem_handlers
 from synapseos.infra.logging import configure_logging
 from synapseos.modules.audit.interface.router import router as audit_router
+from synapseos.modules.documents.interface.router import router as documents_router
 from synapseos.modules.health.interface.router import router as health_router
 from synapseos.modules.identity.interface.router import accounts_router, auth_router
 from synapseos.modules.tasks.interface.router import router as tasks_router
@@ -33,6 +34,8 @@ def create_app(settings: Settings, *, container: Container | None = None) -> Fas
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if settings.OUTBOX_RELAY_ENABLED:
+            await built.start_background()
         yield
         await built.close()
 
@@ -66,7 +69,7 @@ def create_app(settings: Settings, *, container: Container | None = None) -> Fas
 
     app.include_router(health_router)
     api = APIRouter(prefix=API_PREFIX)
-    for router in (audit_router, auth_router, accounts_router, tasks_router):
+    for router in (audit_router, auth_router, accounts_router, tasks_router, documents_router):
         api.include_router(router)
     app.include_router(api)
     return app

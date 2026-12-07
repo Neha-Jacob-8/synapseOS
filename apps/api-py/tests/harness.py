@@ -180,9 +180,12 @@ class Harness:
         return user_id
 
     async def query(self, sql: str, **params: Any) -> list[dict[str, Any]]:
-        """Raw rows, with UUIDs as strings — the form every API response uses."""
-        async with self.container.engine.connect() as conn:
+        """Raw SQL, committed; rows with UUIDs as strings — the form every API
+        response uses. Write statements need RETURNING to produce rows."""
+        async with self.container.engine.begin() as conn:
             rows = await conn.execute(text(sql), params)
+            if not rows.returns_rows:
+                return []
             return [
                 {
                     key: str(value) if isinstance(value, uuid.UUID) else value
