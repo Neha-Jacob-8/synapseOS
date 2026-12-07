@@ -1469,7 +1469,7 @@ end-to-end run passes against the Python API.
 | Step | Scope | State |
 |---|---|---|
 | 1 | Foundation: config (same variables and production rules), problem+json errors, request ids, security headers, CORS, structured logging, health probes, Alembic baseline (replays the Prisma migrations — schema verified identical by `pg_dump` diff), architecture rules (import-linter + a cross-module check, each proven to reject bad code), CI job | ✅ 2/54 |
-| 2 | Identity & access, `WorkspaceScope`, audit, rate limiting | ⬜ |
+| 2 | Identity & access (Argon2id hashes and HS256 tokens interchangeable with the TypeScript implementation — proven against values it produced), refresh rotation with reuse detection, Redis denylist, `WorkspaceScope`, audit trail, rate limiting, the guard chain as one secure-by-default dependency | ✅ 13/54 |
 | 3 | Tasks | ⬜ |
 | 4 | Outbox, job queue, documents | ⬜ |
 | 5 | Search (keyword, semantic, RRF) + relevance eval | ⬜ |
