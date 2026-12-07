@@ -8,6 +8,7 @@ outside its own module — import-linter enforces it.
 from synapseos.kernel.access_token import AccessTokenClaims, AccessTokenVerifier
 from synapseos.kernel.authority import ROLES, AccessPolicy, AuthenticatedActor, Capability, Role, is_role
 from synapseos.kernel.clock import Clock, FixedClock, SystemClock, iso, utc_now
+from synapseos.kernel.embedding import EmbeddingProvider
 from synapseos.kernel.errors import (
     ConflictError,
     DomainError,
@@ -65,6 +66,7 @@ __all__ = [
     "DomainError",
     "DomainEvent",
     "ElevatedAccessRecord",
+    "EmbeddingProvider",
     "ErrorKind",
     "FileStorage",
     "FixedClock",

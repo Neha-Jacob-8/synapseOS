@@ -254,3 +254,38 @@ class Worker:
         self._stopping.set()
         await asyncio.gather(*self._tasks, return_exceptions=True)
         self._tasks = []
+
+
+class Periodic:
+    """Runs `action` every `interval_seconds` in-process — the embedding
+    backfill sweep. Same start/stop shape as `Worker`."""
+
+    def __init__(
+        self, name: str, action: Callable[[], Awaitable[object]], *, interval_seconds: float
+    ) -> None:
+        self.name = name
+        self._action = action
+        self._interval = interval_seconds
+        self._task: asyncio.Task[None] | None = None
+        self._stopping = asyncio.Event()
+
+    async def _loop(self) -> None:
+        while not self._stopping.is_set():
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._stopping.wait(), timeout=self._interval)
+            if self._stopping.is_set():
+                return
+            try:
+                await self._action()
+            except Exception:
+                logger.exception("periodic_task_failed", name=self.name)
+
+    def start(self) -> None:
+        self._stopping.clear()
+        self._task = asyncio.create_task(self._loop())
+
+    async def stop(self) -> None:
+        self._stopping.set()
+        if self._task is not None:
+            await asyncio.gather(self._task, return_exceptions=True)
+            self._task = None
