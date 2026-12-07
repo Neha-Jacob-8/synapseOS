@@ -7,6 +7,7 @@ runtime cost. All are UUID strings, as stored.
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import NewType
 
@@ -15,14 +16,20 @@ TaskId = NewType("TaskId", str)
 DocumentId = NewType("DocumentId", str)
 MeetingId = NewType("MeetingId", str)
 ActionItemId = NewType("ActionItemId", str)
+ConversationId = NewType("ConversationId", str)
+AuditEntryId = NewType("AuditEntryId", str)
 
 
-def is_uuid(value: str) -> bool:
-    try:
-        uuid.UUID(value)
-    except (ValueError, AttributeError, TypeError):
-        return False
-    return True
+# The TypeScript implementation's exact pattern: canonical hyphenated form,
+# version 1-8, RFC 4122 variant. `uuid.UUID()` alone also accepts braces,
+# URNs and bare hex, which the API has always rejected with a 400.
+_UUID = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", re.IGNORECASE
+)
+
+
+def is_uuid(value: object) -> bool:
+    return isinstance(value, str) and _UUID.fullmatch(value) is not None
 
 
 def new_id() -> str:

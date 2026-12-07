@@ -5,7 +5,9 @@ domain layer of every module may import this package and nothing else from
 outside its own module — import-linter enforces it.
 """
 
-from synapseos.kernel.clock import Clock, FixedClock, SystemClock
+from synapseos.kernel.access_token import AccessTokenClaims, AccessTokenVerifier
+from synapseos.kernel.authority import ROLES, AccessPolicy, AuthenticatedActor, Capability, Role, is_role
+from synapseos.kernel.clock import Clock, FixedClock, SystemClock, iso, utc_now
 from synapseos.kernel.errors import (
     ConflictError,
     DomainError,
@@ -21,6 +23,8 @@ from synapseos.kernel.errors import (
 )
 from synapseos.kernel.ids import (
     ActionItemId,
+    AuditEntryId,
+    ConversationId,
     DocumentId,
     MeetingId,
     TaskId,
@@ -28,27 +32,55 @@ from synapseos.kernel.ids import (
     is_uuid,
     new_id,
 )
+from synapseos.kernel.workspace_scope import (
+    AuditableAction,
+    AuditRecord,
+    AuditTrail,
+    ElevatedAccessRecord,
+    GrantReason,
+    SubjectDirectory,
+    WorkspaceScope,
+)
 
 __all__ = [
+    "ROLES",
+    "AccessPolicy",
+    "AccessTokenClaims",
+    "AccessTokenVerifier",
     "ActionItemId",
+    "AuditEntryId",
+    "AuditRecord",
+    "AuditTrail",
+    "AuditableAction",
+    "AuthenticatedActor",
+    "Capability",
     "Clock",
     "ConflictError",
+    "ConversationId",
     "DocumentId",
     "DomainError",
+    "ElevatedAccessRecord",
     "ErrorKind",
     "FixedClock",
     "ForbiddenError",
+    "GrantReason",
     "InternalError",
     "MeetingId",
     "NotFoundError",
     "PreconditionFailedError",
     "RateLimitedError",
+    "Role",
     "ServiceUnavailableError",
+    "SubjectDirectory",
     "SystemClock",
     "TaskId",
     "UnauthorizedError",
     "UserId",
     "ValidationError",
+    "WorkspaceScope",
+    "is_role",
     "is_uuid",
+    "iso",
     "new_id",
+    "utc_now",
 ]
