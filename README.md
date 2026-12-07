@@ -24,6 +24,10 @@ your confirmation — all behind the `WorkspaceScope` authorization primitive,
 hardened, load-tested and packaged as a production image — with a web client
 in `frontend/` for every feature, including HR's audited elevated access.
 
+**In progress: a Python port of the backend** (`apps/api-py`, FastAPI), module
+by module behind the same API contract — see Part 6 of the
+[implementation plan](IMPLEMENTATION_PLAN.md) and `apps/api-py/README.md`.
+
 Operating it: [deployment](docs/runbooks/deployment.md) ·
 [backup & restore](docs/runbooks/backup-and-restore.md) ·
 [incidents](docs/runbooks/incidents.md) ·

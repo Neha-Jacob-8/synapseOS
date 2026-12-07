@@ -1455,6 +1455,29 @@ adds a chat surface **alongside** the existing UI.
 
 ---
 
+## Part 6 — Python port (from 2026-12-07)
+
+The backend is being re-implemented in Python (`apps/api-py`: FastAPI,
+SQLAlchemy 2, Alembic, arq) at the project owner's request. Ground rules:
+the Python API serves the **same contract** (`openapi.json`), uses the **same
+schema** and the **same environment variables**, so the web client and
+existing data carry over unchanged. Progress is measured by
+`apps/api-py/scripts/parity.py` (operations served out of 54); the
+TypeScript backend is removed only when parity is complete and the browser
+end-to-end run passes against the Python API.
+
+| Step | Scope | State |
+|---|---|---|
+| 1 | Foundation: config (same variables and production rules), problem+json errors, request ids, security headers, CORS, structured logging, health probes, Alembic baseline (replays the Prisma migrations — schema verified identical by `pg_dump` diff), architecture rules (import-linter + a cross-module check, each proven to reject bad code), CI job | ✅ 2/54 |
+| 2 | Identity & access, `WorkspaceScope`, audit, rate limiting | ⬜ |
+| 3 | Tasks | ⬜ |
+| 4 | Outbox, job queue, documents | ⬜ |
+| 5 | Search (keyword, semantic, RRF) + relevance eval | ⬜ |
+| 6 | Meetings (ffmpeg, Groq Whisper, summaries, action items, corrections) | ⬜ |
+| 7 | Assistant (agents, orchestrator, confirmations, SSE) | ⬜ |
+| 8 | Dashboard & recommendations | ⬜ |
+| 9 | Image, browser e2e against Python, switch-over, remove TypeScript backend | ⬜ |
+
 ## Part 5 — Deferred Decisions & Risks
 
 ### Deliberately deferred (do not block the build)
