@@ -13,6 +13,9 @@ dependencies = [
   "asyncpg>=0.30",
   "alembic>=1.14",
   "structlog>=24.4",
+  "argon2-cffi>=23.1",
+  "pyjwt>=2.10",
+  "redis>=5.2",
 ]
 
 [dependency-groups]
@@ -53,6 +56,8 @@ ignore = ["S101", "E501"]  # assert is fine in tests; the formatter owns line le
 # used to connect to anything; the architecture tests run the import linter.
 "tests/**" = ["S105", "S106", "S603"]
 "scripts/**" = ["S106"]
+# Request and response fields are the published camelCase contract.
+"src/synapseos/modules/*/interface/**" = ["N803", "N815"]
 
 [tool.mypy]
 python_version = "3.12"
@@ -68,6 +73,9 @@ packages = ["synapseos"]
 [tool.importlinter]
 root_package = "synapseos"
 include_external_packages = true
+# Handlers are typed against the composition root (`Container`) under
+# TYPE_CHECKING only; that is not a runtime dependency on infrastructure.
+exclude_type_checking_imports = true
 
 [[tool.importlinter.contracts]]
 name = "The kernel is pure: no infrastructure, no modules, no frameworks"
@@ -91,4 +99,4 @@ forbidden_modules = ["synapseos.app", "fastapi", "starlette", "sqlalchemy"]
 name = "Layers point inward within every module"
 type = "layers"
 layers = ["interface | infrastructure", "application", "(domain)"]
-containers = ["synapseos.modules.health"]
+containers = ["synapseos.modules.audit", "synapseos.modules.health", "synapseos.modules.identity"]
