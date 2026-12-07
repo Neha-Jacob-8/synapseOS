@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+import pytest
+
+from synapseos.infra.config import ConfigurationError
+from tests.conftest import make_settings
+
+
+def test_defaults_match_the_typescript_schema() -> None:
+    settings = make_settings()
+    assert settings.PORT == 3000
+    assert settings.ACCESS_TOKEN_TTL_SECONDS == 600
+    assert settings.SEARCH_MIN_SIMILARITY == 0.2
+    assert settings.GROQ_MODEL == "openai/gpt-oss-120b"
+    assert settings.ASSISTANT_HARNESS_ENABLED is False
+    assert settings.RATE_LIMIT_ENABLED is True
+
+
+def test_a_blank_optional_key_is_unset_not_empty() -> None:
+    assert make_settings(GROQ_API_KEY="   ").GROQ_API_KEY is None
+
+
+def test_comma_separated_origins_and_strict_booleans() -> None:
+    settings = make_settings(
+        CORS_ALLOWED_ORIGINS=" https://a.example , https://b.example ,", RATE_LIMIT_ENABLED="0"
+    )
+    assert settings.CORS_ALLOWED_ORIGINS == ["https://a.example", "https://b.example"]
+    assert settings.RATE_LIMIT_ENABLED is False
+    with pytest.raises(ConfigurationError, match="RATE_LIMIT_ENABLED"):
+        make_settings(RATE_LIMIT_ENABLED="yes")
+
+
+def test_prisma_style_database_url_becomes_an_asyncpg_url() -> None:
+    settings = make_settings(DATABASE_URL="postgresql://u:p@db:5432/app?schema=public&sslmode=require")
+    assert settings.sqlalchemy_url == "postgresql+asyncpg://u:p@db:5432/app?sslmode=require"
+
+
+def test_production_rules_report_every_problem_at_once() -> None:
+    with pytest.raises(ConfigurationError) as raised:
+        make_settings(
+            NODE_ENV="production",
+            ASSISTANT_HARNESS_ENABLED="true",
+            JWT_SECRET="changeme-but-long-enough-to-pass-length-0123",
+        )
+    report = str(raised.value)
+    assert report.startswith("Invalid environment configuration:")
+    for variable in (
+        "ASSISTANT_HARNESS_ENABLED",
+        "CORS_ALLOWED_ORIGINS",
+        "GROQ_API_KEY",
+        "AUTH_COOKIE_SAMESITE",
+        "JWT_SECRET",
+    ):
+        assert f"• {variable}:" in report
+
+
+def test_a_short_jwt_secret_and_a_half_set_bootstrap_admin_are_refused() -> None:
+    with pytest.raises(ConfigurationError, match="JWT_SECRET"):
+        make_settings(JWT_SECRET="too-short")
+    with pytest.raises(ConfigurationError, match="must be set together"):
+        make_settings(BOOTSTRAP_ADMIN_EMAIL="admin@example.com")

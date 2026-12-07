@@ -136,7 +136,9 @@ export class TestHarness {
     // table with no foreign key to it — assistant usage rows leaked between
     // tests until this changed.
     const tables = await this.prisma.$queryRawUnsafe<Array<{ tablename: string }>>(
-      "SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename <> '_prisma_migrations'",
+      // Migration bookkeeping for both implementations (Prisma and, from the
+      // Python port, Alembic) is the one thing a reset must leave alone.
+      "SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename NOT IN ('_prisma_migrations', 'alembic_version')",
     );
     await this.prisma.$executeRawUnsafe(
       `TRUNCATE TABLE ${tables.map(({ tablename }) => `"${tablename}"`).join(', ')} RESTART IDENTITY CASCADE`,

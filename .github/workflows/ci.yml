@@ -237,3 +237,75 @@ jobs:
           echo "$headers" | grep -qi "strict-transport-security"
           echo "$headers" | grep -qi "cache-control: no-store"
           docker exec api sh -c 'test "$(whoami)" = node && ffmpeg -version > /dev/null'
+
+  # The Python implementation (apps/api-py), being ported module by module
+  # behind the same API contract. Runs beside the TypeScript job until the
+  # switch-over, then replaces it.
+  python:
+    name: Python API
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: synapseos
+          POSTGRES_PASSWORD: synapseos_dev_password
+          POSTGRES_DB: synapseos_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U synapseos"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+
+    defaults:
+      run:
+        working-directory: apps/api-py
+
+    env:
+      TEST_DATABASE_URL: postgresql://synapseos:synapseos_dev_password@localhost:5432/synapseos_test?schema=public
+      TEST_REDIS_URL: redis://localhost:6379/1
+      # Alembic reads the same validated settings as the app.
+      SYNAPSEOS_ENV_FILE: /dev/null
+      DATABASE_URL: postgresql://synapseos:synapseos_dev_password@localhost:5432/synapseos_test?schema=public
+      REDIS_URL: redis://localhost:6379
+      STORAGE_ENDPOINT: http://localhost:9000
+      STORAGE_ACCESS_KEY_ID: synapseos
+      STORAGE_SECRET_ACCESS_KEY: synapseos_dev_password
+      JWT_SECRET: ci-only-signing-key-not-used-anywhere-else-0123456789
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: uv sync --frozen
+
+      - name: Format and lint
+        run: |
+          uv run ruff format --check src tests migrations scripts
+          uv run ruff check src tests migrations scripts
+
+      - name: Types (strict)
+        run: uv run mypy
+
+      - name: Architecture rules
+        run: uv run lint-imports
+
+      # A fresh database built by Alembic alone — the baseline replays the
+      # schema exactly, so the tests below run against it.
+      - name: Migrations
+        run: uv run alembic upgrade head
+
+      - name: Tests
+        run: uv run pytest
+
+      - name: Contract parity (report)
+        run: uv run python scripts/parity.py

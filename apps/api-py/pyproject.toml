@@ -1,0 +1,94 @@
+[project]
+name = "synapseos-api"
+version = "0.1.0"
+description = "SynapseOS API — Python (FastAPI) implementation"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "pydantic>=2.9",
+  "pydantic-settings>=2.6",
+  "email-validator>=2.2",
+  "sqlalchemy[asyncio]>=2.0.36",
+  "asyncpg>=0.30",
+  "alembic>=1.14",
+  "structlog>=24.4",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "pytest-asyncio>=0.24",
+  "httpx>=0.28",
+  "ruff>=0.8",
+  "mypy>=1.13",
+  "import-linter>=2.1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/synapseos"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "S", "RUF", "ASYNC", "PT", "SIM", "TID"]
+ignore = ["S101", "E501"]  # assert is fine in tests; the formatter owns line length
+
+[tool.ruff.lint.per-file-ignores]
+# Test fixtures and the parity script hold placeholder secrets that are never
+# used to connect to anything; the architecture tests run the import linter.
+"tests/**" = ["S105", "S106", "S603"]
+"scripts/**" = ["S106"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+mypy_path = "src"
+packages = ["synapseos"]
+
+# ── Architecture (IMPLEMENTATION_PLAN.md §2.1–§2.3), as the ESLint boundary
+# rules enforced it in the TypeScript implementation. Cross-module access
+# (only through a module's root package) is checked by
+# tests/architecture/test_boundaries.py.
+[tool.importlinter]
+root_package = "synapseos"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "The kernel is pure: no infrastructure, no modules, no frameworks"
+type = "forbidden"
+source_modules = ["synapseos.kernel"]
+forbidden_modules = ["synapseos.infra", "synapseos.modules", "synapseos.app", "fastapi", "starlette", "sqlalchemy", "structlog", "httpx", "pydantic_settings"]
+
+[[tool.importlinter.contracts]]
+name = "Domain layers depend only on the kernel"
+type = "forbidden"
+source_modules = ["synapseos.modules.*.domain"]
+forbidden_modules = ["synapseos.infra", "synapseos.app", "fastapi", "starlette", "sqlalchemy", "structlog", "httpx", "pydantic_settings"]
+
+[[tool.importlinter.contracts]]
+name = "Application layers do not reach infrastructure or HTTP"
+type = "forbidden"
+source_modules = ["synapseos.modules.*.application"]
+forbidden_modules = ["synapseos.app", "fastapi", "starlette", "sqlalchemy"]
+
+[[tool.importlinter.contracts]]
+name = "Layers point inward within every module"
+type = "layers"
+layers = ["interface | infrastructure", "application", "(domain)"]
+containers = ["synapseos.modules.health"]
