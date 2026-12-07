@@ -22,6 +22,7 @@ from synapseos.kernel.errors import (
     ValidationError,
 )
 from synapseos.kernel.events import AggregateRoot, DomainEvent
+from synapseos.kernel.file_storage import AudioStorage, FileStorage, PresignedUrl, StoredObject
 from synapseos.kernel.ids import (
     ActionItemId,
     AuditEntryId,
@@ -50,6 +51,7 @@ __all__ = [
     "AccessTokenVerifier",
     "ActionItemId",
     "AggregateRoot",
+    "AudioStorage",
     "AuditEntryId",
     "AuditRecord",
     "AuditTrail",
@@ -64,6 +66,7 @@ __all__ = [
     "DomainEvent",
     "ElevatedAccessRecord",
     "ErrorKind",
+    "FileStorage",
     "FixedClock",
     "ForbiddenError",
     "GrantReason",
@@ -71,9 +74,11 @@ __all__ = [
     "MeetingId",
     "NotFoundError",
     "PreconditionFailedError",
+    "PresignedUrl",
     "RateLimitedError",
     "Role",
     "ServiceUnavailableError",
+    "StoredObject",
     "SubjectDirectory",
     "SystemClock",
     "TaskId",

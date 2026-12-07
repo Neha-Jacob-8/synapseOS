@@ -16,6 +16,10 @@ dependencies = [
   "argon2-cffi>=23.1",
   "pyjwt>=2.10",
   "redis>=5.2",
+  "boto3>=1.44.19",
+  "pypdf>=7.3.0",
+  "python-docx>=1.2.0",
+  "httpx>=0.29.0",
 ]
 
 [dependency-groups]
@@ -26,6 +30,7 @@ dev = [
   "ruff>=0.8",
   "mypy>=1.13",
   "import-linter>=2.1",
+  "boto3-stubs[s3]>=1.44.19",
 ]
 
 [build-system]
@@ -101,6 +106,7 @@ type = "layers"
 layers = ["interface | infrastructure", "application", "(domain)"]
 containers = [
   "synapseos.modules.audit",
+  "synapseos.modules.documents",
   "synapseos.modules.health",
   "synapseos.modules.identity",
   "synapseos.modules.tasks",
