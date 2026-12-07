@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from synapseos.infra.http.auth import route_policy
 from synapseos.modules.health.application.probes import HealthProbe
 
 _STARTED = time.monotonic()
@@ -21,6 +22,7 @@ router = APIRouter(prefix="/health", tags=["health"])
     summary="Liveness probe",
     description="Returns 200 whenever the process is running. Checks no dependencies.",
 )
+@route_policy(public=True)
 async def liveness() -> dict[str, Any]:
     return {"status": "ok", "uptimeSeconds": int(time.monotonic() - _STARTED)}
 
@@ -31,6 +33,7 @@ async def liveness() -> dict[str, Any]:
     description="Verifies downstream dependencies. Returns 503 when any is unavailable.",
     responses={503: {"description": "At least one dependency is unavailable."}},
 )
+@route_policy(public=True)
 async def readiness(request: Request) -> JSONResponse:
     probes: list[HealthProbe] = request.app.state.container.health_probes
     info: dict[str, Any] = {}

@@ -10,15 +10,18 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from synapseos.infra.config import Settings
 from synapseos.infra.container import Container
+from synapseos.infra.http.auth import enforce_route_policy
 from synapseos.infra.http.middleware import HttpSurfaceMiddleware
 from synapseos.infra.http.problems import install_problem_handlers
 from synapseos.infra.logging import configure_logging
+from synapseos.modules.audit.interface.router import router as audit_router
 from synapseos.modules.health.interface.router import router as health_router
+from synapseos.modules.identity.interface.router import accounts_router, auth_router
 
 API_PREFIX = "/api/v1"
 
@@ -40,6 +43,8 @@ def create_app(settings: Settings, *, container: Container | None = None) -> Fas
         docs_url=None if settings.is_production else "/api/docs",
         redoc_url=None,
         openapi_url=None if settings.is_production else "/api/docs-json",
+        # The guard chain runs before every handler; routes opt out, never in.
+        dependencies=[Depends(enforce_route_policy)],
     )
     app.state.container = built
 
@@ -59,4 +64,8 @@ def create_app(settings: Settings, *, container: Container | None = None) -> Fas
     app.add_middleware(HttpSurfaceMiddleware, strict_csp=settings.is_production)
 
     app.include_router(health_router)
+    api = APIRouter(prefix=API_PREFIX)
+    for router in (audit_router, auth_router, accounts_router):
+        api.include_router(router)
+    app.include_router(api)
     return app

@@ -75,13 +75,24 @@ def problem(
     return JSONResponse(body, status_code=status, media_type="application/problem+json", headers=headers)
 
 
+def problem_for(request: Request, exc: DomainError) -> JSONResponse:
+    """The response for a domain error — for the few handlers that must add to
+    an error response (clearing a cookie) rather than just raise."""
+    status = KIND_TO_STATUS[exc.kind]
+    if status >= 500:
+        logger.error("domain_error", code=exc.code, path=request.url.path, exc_info=exc)
+    headers = None
+    if exc.kind is ErrorKind.RATE_LIMITED and "retryAfterSeconds" in exc.details:
+        headers = {"Retry-After": str(exc.details["retryAfterSeconds"])}
+    return problem(
+        status, exc.code, exc.message, _instance(request), errors=exc.details or None, headers=headers
+    )
+
+
 def install_problem_handlers(app: FastAPI, *, expose_internal_errors: bool) -> None:
     @app.exception_handler(DomainError)
     async def domain_error(request: Request, exc: DomainError) -> JSONResponse:
-        status = KIND_TO_STATUS[exc.kind]
-        if status >= 500:
-            logger.error("domain_error", code=exc.code, path=request.url.path, exc_info=exc)
-        return problem(status, exc.code, exc.message, _instance(request), errors=exc.details or None)
+        return problem_for(request, exc)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
