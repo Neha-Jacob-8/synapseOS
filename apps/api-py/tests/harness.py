@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import uuid
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -189,3 +190,50 @@ class Harness:
                 }
                 for row in rows
             ]
+
+
+@dataclass(frozen=True)
+class Account:
+    token: str
+    user_id: str
+
+    @property
+    def auth(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.token}"}
+
+
+@dataclass(frozen=True)
+class Org:
+    """The cast most workspace tests need: an Admin, an HR user, and two
+    employees who must never see each other's data."""
+
+    admin: Account
+    hr: Account
+    employee: Account
+    colleague: Account
+
+
+SEED_PASSWORD = "correct-horse-battery-staple"
+
+
+async def sign_in(harness: Harness, email: str, password: str = SEED_PASSWORD) -> Account:
+    response = await harness.http.post(f"{API}/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    return Account(body["accessToken"], body["user"]["id"])
+
+
+async def account(harness: Harness, email: str, role: str = "EMPLOYEE", name: str = "Seeded") -> Account:
+    """An ACTIVE account, signed in. Onboarding through the API is covered by
+    the identity suite; other suites only need someone to act as."""
+    await harness.seed_identity(email=email, password=SEED_PASSWORD, role=role, display_name=name)
+    return await sign_in(harness, email)
+
+
+async def org(harness: Harness, prefix: str = "") -> Org:
+    return Org(
+        admin=await account(harness, f"{prefix}admin@synapseos.test", "ADMIN", "Administrator"),
+        hr=await account(harness, f"{prefix}hr@synapseos.test", "HR", "Hema Rao"),
+        employee=await account(harness, f"{prefix}employee@synapseos.test", "EMPLOYEE", "Priya Raman"),
+        colleague=await account(harness, f"{prefix}colleague@synapseos.test", "EMPLOYEE", "Sam Okafor"),
+    )

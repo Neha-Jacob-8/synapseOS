@@ -99,4 +99,9 @@ forbidden_modules = ["synapseos.app", "fastapi", "starlette", "sqlalchemy"]
 name = "Layers point inward within every module"
 type = "layers"
 layers = ["interface | infrastructure", "application", "(domain)"]
-containers = ["synapseos.modules.audit", "synapseos.modules.health", "synapseos.modules.identity"]
+containers = [
+  "synapseos.modules.audit",
+  "synapseos.modules.health",
+  "synapseos.modules.identity",
+  "synapseos.modules.tasks",
+]
