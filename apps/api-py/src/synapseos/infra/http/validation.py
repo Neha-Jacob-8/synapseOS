@@ -8,6 +8,7 @@ lax mode never turns a number into a string; booleans use `StrictBool` where
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime
 from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
@@ -33,3 +34,21 @@ class RequestBody(BaseModel):
 
 class ResponseBody(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
+
+
+def parse_timestamp(value: str) -> datetime:
+    """An ISO 8601 timestamp; a bare date or local time is read as UTC, as
+    JavaScript's `new Date()` did."""
+    parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00").replace("z", "+00:00"))
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
+
+
+def _iso8601(value: str) -> str:
+    try:
+        parse_timestamp(value)
+    except ValueError:
+        raise ValueError("must be a valid ISO 8601 date string") from None
+    return value
+
+
+IsoTimestamp = Annotated[str, AfterValidator(_iso8601)]

@@ -21,6 +21,7 @@ from synapseos.kernel.errors import (
     UnauthorizedError,
     ValidationError,
 )
+from synapseos.kernel.events import AggregateRoot, DomainEvent
 from synapseos.kernel.ids import (
     ActionItemId,
     AuditEntryId,
@@ -48,6 +49,7 @@ __all__ = [
     "AccessTokenClaims",
     "AccessTokenVerifier",
     "ActionItemId",
+    "AggregateRoot",
     "AuditEntryId",
     "AuditRecord",
     "AuditTrail",
@@ -59,6 +61,7 @@ __all__ = [
     "ConversationId",
     "DocumentId",
     "DomainError",
+    "DomainEvent",
     "ElevatedAccessRecord",
     "ErrorKind",
     "FixedClock",

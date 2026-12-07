@@ -20,6 +20,7 @@ from synapseos.modules.audit.infrastructure.wiring import AuditServices, build_a
 from synapseos.modules.health import HealthProbe
 from synapseos.modules.health.infrastructure.database_probe import DatabaseHealthProbe
 from synapseos.modules.identity.infrastructure.wiring import IdentityServices, build_identity
+from synapseos.modules.tasks.infrastructure.wiring import TaskServices, build_tasks
 
 
 def create_redis(settings: Settings) -> Redis:
@@ -36,6 +37,7 @@ class Container:
     rate_limiter: RateLimiter
     audit: AuditServices
     identity: IdentityServices
+    tasks: TaskServices
     health_probes: list[HealthProbe] = field(default_factory=list)
 
     @classmethod
@@ -56,6 +58,7 @@ class Container:
             identity=build_identity(
                 settings=settings, db=engine, redis=redis, clock=clock, audit=audit.trail, policy=policy
             ),
+            tasks=build_tasks(engine, clock),
             health_probes=[DatabaseHealthProbe(engine)],
         )
 
