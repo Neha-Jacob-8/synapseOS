@@ -1,68 +1,53 @@
 # syntax=docker/dockerfile:1
 #
-# SynapseOS API — production image (Phase 10).
+# SynapseOS API — production image.
 #
-# Built from the REPOSITORY ROOT (it is a pnpm workspace):
-#   docker build -f apps/api/Dockerfile -t synapseos-api .
+#   docker build -t synapseos-api apps/api
 #
 # Release order, enforced by the pipeline rather than by the container:
-#   1. docker run --rm <env> synapseos-api npx prisma migrate deploy
-#   2. start / roll the API containers
+#   1. docker run --rm <env> synapseos-api alembic upgrade head
+#   2. (first deployment only) docker run --rm <env> synapseos-api python -m synapseos.seed
+#   3. start / roll the API containers
 # Migrations never run on container start: with several replicas, every one
 # would race to migrate, and a failed migration would crash-loop the fleet
 # instead of stopping one release job.
 
-FROM node:20.19.5-bookworm-slim AS build
-# OpenSSL is how Prisma picks its query engine. Without it here, `prisma
-# generate` guesses OpenSSL 1.1 while the runtime image has 3.0, and the API
-# dies at boot unable to find an engine.
-RUN apt-get update && apt-get install -y --no-install-recommends openssl \
- && rm -rf /var/lib/apt/lists/* \
- && corepack enable && corepack prepare pnpm@9.15.0 --activate
-WORKDIR /repo
+FROM python:3.12.12-slim-bookworm AS build
+COPY --from=ghcr.io/astral-sh/uv:0.9.5 /uv /usr/local/bin/uv
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never
+WORKDIR /app
 
-# Manifests first, so the dependency layer is cached until they change.
-COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
-COPY apps/api/package.json apps/api/
-COPY packages/contracts/package.json packages/contracts/
-COPY packages/config/package.json packages/config/
-RUN pnpm install --frozen-lockfile --filter "@synapseos/api..."
+# Dependencies first, so this layer is cached until the lockfile changes.
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+# Then the project itself, installed (not editable) into the same venv.
+COPY src/ src/
+RUN uv sync --frozen --no-dev --no-editable
 
-COPY packages/ packages/
-COPY apps/api/ apps/api/
-RUN pnpm --filter "./packages/**" build \
- && pnpm --filter @synapseos/api exec prisma generate \
- && pnpm --filter @synapseos/api build \
- && CI=true pnpm install --prod --frozen-lockfile --offline --filter "@synapseos/api..."
-# ^ Prune to production dependencies in place. Not `pnpm deploy`: that
-# reinstalls from scratch, re-running native install scripts (a build toolchain
-# the slim image does not have) and discarding the generated Prisma client.
-
-FROM node:20.19.5-bookworm-slim AS runtime
-# ffmpeg normalises meeting audio; tini reaps it and forwards SIGTERM so
+FROM python:3.12.12-slim-bookworm AS runtime
+# ffmpeg normalises and chunks meeting audio; tini forwards SIGTERM so
 # in-flight jobs drain on shutdown.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg openssl ca-certificates tini \
- && rm -rf /var/lib/apt/lists/*
+ && apt-get install -y --no-install-recommends ffmpeg tini ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin synapseos
 
-ENV NODE_ENV=production \
+ENV PATH=/app/.venv/bin:$PATH \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    NODE_ENV=production \
     PORT=3000 \
     FFMPEG_PATH=/usr/bin/ffmpeg
-# Same path as the build stage: pnpm's node_modules are relative symlinks.
-COPY --from=build --chown=node:node /repo/node_modules /repo/node_modules
-COPY --from=build --chown=node:node /repo/package.json /repo/
-COPY --from=build --chown=node:node /repo/packages/contracts/package.json /repo/packages/contracts/
-COPY --from=build --chown=node:node /repo/packages/contracts/dist /repo/packages/contracts/dist
-COPY --from=build --chown=node:node /repo/packages/contracts/node_modules /repo/packages/contracts/node_modules
-COPY --from=build --chown=node:node /repo/apps/api/package.json /repo/apps/api/
-COPY --from=build --chown=node:node /repo/apps/api/node_modules /repo/apps/api/node_modules
-COPY --from=build --chown=node:node /repo/apps/api/dist /repo/apps/api/dist
-COPY --from=build --chown=node:node /repo/apps/api/prisma /repo/apps/api/prisma
-WORKDIR /repo/apps/api
-USER node
+WORKDIR /app
+COPY --from=build --chown=synapseos:synapseos /app/.venv /app/.venv
+COPY --chown=synapseos:synapseos alembic.ini ./
+COPY --chown=synapseos:synapseos migrations/ migrations/
+USER synapseos
 
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=20s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ[\"PORT\"]}/health', timeout=2)"]
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["node", "dist/main.js"]
+CMD ["python", "-m", "synapseos.main"]

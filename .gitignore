@@ -12,11 +12,9 @@ coverage/
 *.log
 npm-debug.log*
 
-# Python worker
+# Python
 __pycache__/
 *.py[cod]
 .venv/
 venv/
 
-# Prisma
-apps/api/prisma/*.db
