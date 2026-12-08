@@ -103,10 +103,17 @@ source_modules = ["synapseos.modules.*.application"]
 forbidden_modules = ["synapseos.app", "fastapi", "starlette", "sqlalchemy"]
 
 [[tool.importlinter.contracts]]
+name = "The orchestrator reads no workspace data: it can only delegate"
+type = "forbidden"
+source_modules = ["synapseos.modules.assistant.application.orchestrator"]
+forbidden_modules = ["synapseos.modules.tasks", "synapseos.modules.documents", "synapseos.modules.meetings", "synapseos.modules.search", "synapseos.modules.assistant.application.agents"]
+
+[[tool.importlinter.contracts]]
 name = "Layers point inward within every module"
 type = "layers"
 layers = ["interface | infrastructure", "application", "(domain)"]
 containers = [
+  "synapseos.modules.assistant",
   "synapseos.modules.audit",
   "synapseos.modules.documents",
   "synapseos.modules.health",

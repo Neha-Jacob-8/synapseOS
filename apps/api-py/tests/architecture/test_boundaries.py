@@ -68,6 +68,15 @@ def _fixture_package(root: Path) -> None:
         "synapseos/modules/alpha/infrastructure/__init__.py": "",
         "synapseos/modules/alpha/interface/__init__.py": "",
         "synapseos/modules/alpha/domain/entity.py": "from synapseos.modules.alpha.application import x\n",  # outward
+        # The orchestrator reads a domain module directly.
+        "synapseos/modules/tasks/__init__.py": "",
+        "synapseos/modules/assistant/__init__.py": "",
+        "synapseos/modules/assistant/application/__init__.py": "",
+        "synapseos/modules/assistant/application/agents.py": "",
+        "synapseos/modules/assistant/application/orchestrator.py": "import synapseos.modules.tasks\n",
+        "synapseos/modules/documents/__init__.py": "",
+        "synapseos/modules/meetings/__init__.py": "",
+        "synapseos/modules/search/__init__.py": "",
     }
     for relative, content in files.items():
         path = root / relative
