@@ -17,6 +17,7 @@ from synapseos.infra.config import Settings
 from synapseos.infra.container import Container
 from synapseos.infra.http.auth import enforce_route_policy
 from synapseos.infra.http.middleware import HttpSurfaceMiddleware
+from synapseos.infra.http.openapi import install_openapi
 from synapseos.infra.http.problems import install_problem_handlers
 from synapseos.infra.logging import configure_logging
 from synapseos.modules.assistant.interface.router import router as assistant_router
@@ -45,7 +46,7 @@ def create_app(settings: Settings, *, container: Container | None = None) -> Fas
 
     app = FastAPI(
         title="SynapseOS API",
-        version="1.0.0",
+        version="0.1.0",
         lifespan=lifespan,
         # Interactive docs are a development convenience, as before.
         docs_url=None if settings.is_production else "/api/docs",
@@ -73,7 +74,7 @@ def create_app(settings: Settings, *, container: Container | None = None) -> Fas
 
     app.include_router(health_router)
     api = APIRouter(prefix=API_PREFIX)
-    for router in (
+    module_routers = (
         audit_router,
         auth_router,
         accounts_router,
@@ -83,7 +84,9 @@ def create_app(settings: Settings, *, container: Container | None = None) -> Fas
         search_router,
         assistant_router,
         dashboard_router,
-    ):
+    )
+    for router in module_routers:
         api.include_router(router)
     app.include_router(api)
+    install_openapi(app, (health_router, *module_routers))
     return app

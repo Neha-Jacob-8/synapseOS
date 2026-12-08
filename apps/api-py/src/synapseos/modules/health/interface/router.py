@@ -19,6 +19,7 @@ router = APIRouter(prefix="/health", tags=["health"])
 
 @router.get(
     "",
+    operation_id="Health_liveness",
     summary="Liveness probe",
     description="Returns 200 whenever the process is running. Checks no dependencies.",
 )
@@ -29,6 +30,7 @@ async def liveness() -> dict[str, Any]:
 
 @router.get(
     "/ready",
+    operation_id="Health_readiness",
     summary="Readiness probe",
     description="Verifies downstream dependencies. Returns 503 when any is unavailable.",
     responses={503: {"description": "At least one dependency is unavailable."}},
