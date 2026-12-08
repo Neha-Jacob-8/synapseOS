@@ -59,3 +59,13 @@ def test_a_short_jwt_secret_and_a_half_set_bootstrap_admin_are_refused() -> None
         make_settings(JWT_SECRET="too-short")
     with pytest.raises(ConfigurationError, match="must be set together"):
         make_settings(BOOTSTRAP_ADMIN_EMAIL="admin@example.com")
+
+
+def test_the_bootstrap_admin_email_is_checked_for_format_only() -> None:
+    """`.env.example` ships `admin@synapseos.local`. A reserved domain must not
+    stop the API from starting — the TypeScript schema accepted it."""
+    for email in ("admin@synapseos.local", "admin@example.com", "founder@synapseos.test"):
+        settings = make_settings(BOOTSTRAP_ADMIN_EMAIL=email, BOOTSTRAP_ADMIN_PASSWORD="x" * 12)
+        assert email == settings.BOOTSTRAP_ADMIN_EMAIL
+    with pytest.raises(ConfigurationError, match="BOOTSTRAP_ADMIN_EMAIL"):
+        make_settings(BOOTSTRAP_ADMIN_EMAIL="not-an-email", BOOTSTRAP_ADMIN_PASSWORD="x" * 12)

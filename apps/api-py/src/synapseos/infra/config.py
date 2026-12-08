@@ -1,19 +1,22 @@
 """Validated configuration.
 
-Mirrors the TypeScript env schema variable for variable, default for default,
-so ONE `.env` and one deployment configuration serve both implementations
-during the switch-over. A bad value stops the process at start-up with a
-message naming the variable — never a crash on first use.
+The variables, defaults and production rules are those the TypeScript
+implementation defined, so existing deployment configuration carries over
+unchanged. A bad value stops the process at start-up with a message naming
+the variable — never a crash on first use.
 """
 
 from __future__ import annotations
 
+import os
 from functools import cached_property
 from typing import Annotated, Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import EmailStr, Field, ValidationError, field_validator, model_validator
+from pydantic import Field, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from synapseos.infra.http.validation import EmailField
 
 _BOOLEAN_STRINGS = {"true": True, "1": True, "false": False, "0": False}
 
@@ -65,7 +68,9 @@ class Settings(BaseSettings):
     AUTH_COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
     AUTH_COOKIE_DOMAIN: str | None = None
 
-    BOOTSTRAP_ADMIN_EMAIL: EmailStr | None = None
+    # Format only, as the TypeScript schema checked it: a reserved domain such
+    # as the `.local` in .env.example is a perfectly good intranet address.
+    BOOTSTRAP_ADMIN_EMAIL: EmailField | None = None
     BOOTSTRAP_ADMIN_PASSWORD: str | None = Field(default=None, min_length=12)
 
     GROQ_API_KEY: str | None = None
@@ -169,6 +174,14 @@ class Settings(BaseSettings):
 
 class ConfigurationError(RuntimeError):
     pass
+
+
+def env_file_path() -> str | None:
+    """The development `.env`: `SYNAPSEOS_ENV_FILE`, else `.env` in the working
+    directory. None when there is no such file — in a container, configuration
+    comes from the environment alone."""
+    path = os.environ.get("SYNAPSEOS_ENV_FILE", ".env")
+    return path if os.path.isfile(path) else None
 
 
 def load_settings(env_file: str | None = None, **overrides: Any) -> Settings:
