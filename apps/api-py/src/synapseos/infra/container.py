@@ -21,6 +21,7 @@ from synapseos.infra.outbox_relay import OutboxRelay
 from synapseos.infra.rate_limit import RateLimiter
 from synapseos.infra.storage import S3AudioStorage, S3BucketStorage, create_s3_client
 from synapseos.kernel import AccessPolicy, AudioStorage, Clock, EmbeddingProvider, FileStorage, SystemClock
+from synapseos.modules.assistant.infrastructure.wiring import AssistantServices, build_assistant
 from synapseos.modules.audit.infrastructure.wiring import AuditServices, build_audit
 from synapseos.modules.documents.infrastructure.groq_summariser import GroqDocumentSummariser
 from synapseos.modules.documents.infrastructure.wiring import DocumentServices, build_documents
@@ -55,6 +56,7 @@ class Container:
     documents: DocumentServices
     search: SearchServices
     meetings: MeetingServices
+    assistant: AssistantServices
     groq: GroqClient | None = None
     health_probes: list[HealthProbe] = field(default_factory=list)
 
@@ -75,6 +77,19 @@ class Container:
         groq = GroqClient(settings.GROQ_API_KEY) if settings.GROQ_API_KEY else None
         audio_storage = S3AudioStorage(s3, settings.STORAGE_BUCKET_AUDIO)
         tasks = build_tasks(engine, clock)
+        documents = build_documents(settings=settings, db=engine, storage=storage, queues=queues, clock=clock)
+        search = build_search(
+            db=engine, queues=queues, embeddings=embeddings, min_similarity=settings.SEARCH_MIN_SIMILARITY
+        )
+        meetings = build_meetings(
+            settings=settings,
+            db=engine,
+            storage=audio_storage,
+            queues=queues,
+            clock=clock,
+            tasks=tasks.use_cases,
+            groq=groq,
+        )
         return cls(
             settings=settings,
             engine=engine,
@@ -92,20 +107,19 @@ class Container:
                 settings=settings, db=engine, redis=redis, clock=clock, audit=audit.trail, policy=policy
             ),
             tasks=tasks,
-            documents=build_documents(
-                settings=settings, db=engine, storage=storage, queues=queues, clock=clock
-            ),
-            search=build_search(
-                db=engine, queues=queues, embeddings=embeddings, min_similarity=settings.SEARCH_MIN_SIMILARITY
-            ),
-            meetings=build_meetings(
+            documents=documents,
+            search=search,
+            meetings=meetings,
+            assistant=build_assistant(
                 settings=settings,
                 db=engine,
-                storage=audio_storage,
-                queues=queues,
                 clock=clock,
-                tasks=tasks.use_cases,
                 groq=groq,
+                tasks=tasks.use_cases,
+                meetings=meetings.use_cases,
+                action_items=meetings.action_items,
+                documents=documents.use_cases,
+                search=search.search,
             ),
             groq=groq,
             health_probes=[DatabaseHealthProbe(engine)],

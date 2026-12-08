@@ -19,6 +19,7 @@ from synapseos.infra.http.auth import enforce_route_policy
 from synapseos.infra.http.middleware import HttpSurfaceMiddleware
 from synapseos.infra.http.problems import install_problem_handlers
 from synapseos.infra.logging import configure_logging
+from synapseos.modules.assistant.interface.router import router as assistant_router
 from synapseos.modules.audit.interface.router import router as audit_router
 from synapseos.modules.documents.interface.router import router as documents_router
 from synapseos.modules.health.interface.router import router as health_router
@@ -79,6 +80,7 @@ def create_app(settings: Settings, *, container: Container | None = None) -> Fas
         documents_router,
         meetings_router,
         search_router,
+        assistant_router,
     ):
         api.include_router(router)
     app.include_router(api)
