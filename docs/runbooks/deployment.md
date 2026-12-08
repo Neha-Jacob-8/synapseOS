@@ -5,15 +5,13 @@ needs PostgreSQL 16 with pgvector, Redis 7, and S3-compatible object storage.
 
 ## Build
 
-From the repository root (it is a pnpm workspace):
-
 ```bash
-docker build -f apps/api/Dockerfile -t synapseos-api:<version> .
+docker build -t synapseos-api:<version> apps/api
 ```
 
-The image runs as the unprivileged `node` user, includes `ffmpeg` for meeting
-audio, and reports health on `GET /health` (liveness) and `GET /health/ready`
-(database reachable).
+The image runs as the unprivileged `synapseos` user, includes `ffmpeg` for
+meeting audio, logs JSON lines to stdout, and reports health on `GET /health`
+(liveness) and `GET /health/ready` (database reachable).
 
 ## Release order
 
@@ -22,9 +20,22 @@ Migrations are a **separate release step**, never part of container start:
 1. **Back up** — `scripts/backup.sh` (see [backup-and-restore.md](backup-and-restore.md)).
 2. **Migrate** — one job, with the new image:
    ```bash
-   docker run --rm --env-file prod.env synapseos-api:<version> npx prisma migrate deploy
+   docker run --rm --env-file prod.env synapseos-api:<version> alembic upgrade head
    ```
    If this fails, stop. Nothing has been rolled yet; the old version keeps serving.
+
+   A database created by the earlier TypeScript implementation already has the
+   schema but no Alembic history. Once, before the first Python release, mark
+   it instead of migrating it:
+   ```bash
+   docker run --rm --env-file prod.env synapseos-api:<version> alembic stamp 0001_baseline
+   ```
+   On a brand-new database, after migrating, create the first Admin from
+   `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` (it refuses to run if an
+   Admin exists):
+   ```bash
+   docker run --rm --env-file prod.env synapseos-api:<version> python -m synapseos.seed
+   ```
 3. **Roll** the API containers to the new image, one at a time, waiting for
    `/health/ready` before moving on.
 

@@ -24,9 +24,11 @@ your confirmation — all behind the `WorkspaceScope` authorization primitive,
 hardened, load-tested and packaged as a production image — with a web client
 in `frontend/` for every feature, including HR's audited elevated access.
 
-**In progress: a Python port of the backend** (`apps/api-py`, FastAPI), module
-by module behind the same API contract — see Part 6 of the
-[implementation plan](IMPLEMENTATION_PLAN.md) and `apps/api-py/README.md`.
+The API is **Python** (FastAPI). It was first built in TypeScript (NestJS)
+and ported module by module behind the same contract, schema and
+configuration; the TypeScript implementation has been removed. See Part 6 of
+the [implementation plan](IMPLEMENTATION_PLAN.md) and
+[`apps/api/README.md`](apps/api/README.md).
 
 Operating it: [deployment](docs/runbooks/deployment.md) ·
 [backup & restore](docs/runbooks/backup-and-restore.md) ·
@@ -36,7 +38,7 @@ Operating it: [deployment](docs/runbooks/deployment.md) ·
 
 | Phase | Scope | State |
 |---|---|---|
-| 0 | Foundation: monorepo, infra, kernel, CI | ✅ |
+| 0 | Foundation: infra, kernel, CI | ✅ |
 | 1 | Identity & access, `WorkspaceScope` | ✅ |
 | 2 | API contract & frontend integration | ✅ |
 | 3 | Tasks (reference module) | ✅ |
@@ -54,29 +56,27 @@ Operating it: [deployment](docs/runbooks/deployment.md) ·
 
 ```
 apps/
-  api/                    NestJS modular monolith
-frontend/                 React web client (Vite, port 5173)
-packages/
-  contracts/              Job schemas shared API <-> worker
-  config/                 Shared tsconfig / eslint base
+  api/                    Python modular monolith (FastAPI) — see its README
+frontend/                 React web client (Vite, port 5173, npm)
 docs/
   ai-studio-prompt.md     Prompt that generates frontend/ in Google AI Studio
-openapi.json              API contract — committed build artifact, CI-checked
+scripts/                  Backup/restore, load test, CI storage setup
+openapi.json              API contract — generated from the API, CI-checked
 docker-compose.yml        Postgres + pgvector, Redis, RustFS (S3)
 IMPLEMENTATION_PLAN.md    Architecture, phases, and design decisions
 ```
 
-The frontend is generated in Google AI Studio from `openapi.json` and lives
-outside the pnpm workspace (it uses npm). The OpenAPI spec, not a shared
-TypeScript package, is the contract between them — see
+The frontend is generated in Google AI Studio from `openapi.json`. The OpenAPI
+spec, not shared code, is the contract between them — see
 `IMPLEMENTATION_PLAN.md` §2.5.
 
 ---
 
 ## Getting started
 
-**Prerequisites:** Node 20.11+, pnpm 9 (`corepack enable`), Docker, and
-`ffmpeg` for meeting audio (`brew install ffmpeg` / `apt-get install ffmpeg`).
+**Prerequisites:** Python 3.12 with [uv](https://docs.astral.sh/uv/), Node
+20.11+ (web client only), Docker, and `ffmpeg` for meeting audio
+(`brew install ffmpeg` / `apt-get install ffmpeg`).
 
 AI features need a [Groq API key](https://console.groq.com/keys) in
 `apps/api/.env` (`GROQ_API_KEY`): document summaries, meeting transcription
@@ -87,28 +87,29 @@ report themselves as not configured. The chat model is `GROQ_MODEL`
 failing with "model is not available".
 
 ```bash
-# 1. Install dependencies
-pnpm install
+# 1. Start infrastructure (Postgres + pgvector, Redis, RustFS (S3))
+docker compose up -d
 
-# 2. Start infrastructure (Postgres + pgvector, Redis, RustFS (S3))
-pnpm infra:up
+# 2. Configure and install the API
+cd apps/api
+cp .env.example .env
+uv sync
 
-# 3. Configure the API
-cp apps/api/.env.example apps/api/.env
+# 3. Apply migrations
+#    A database created by the earlier TypeScript implementation already has
+#    the schema: mark it instead with `uv run alembic stamp 0001_baseline`.
+uv run alembic upgrade head
 
-# 4. Apply migrations
-pnpm db:migrate
-
-# 5. Seed the first Admin
+# 4. Seed the first Admin
 #    Account creation requires an authenticated Admin, so the first one cannot
 #    come from the API. Uses BOOTSTRAP_ADMIN_* from .env; refuses to run if an
 #    Admin already exists.
-pnpm --filter @synapseos/api db:seed
+uv run python -m synapseos.seed
 
-# 6. Run the API
-pnpm dev
+# 5. Run the API — http://localhost:3000
+uv run python -m synapseos.main
 
-# 7. Run the web client (separate terminal) — http://localhost:5173
+# 6. Run the web client (separate terminal) — http://localhost:5173
 cd frontend && cp .env.example .env && npm install && npm run dev
 ```
 
@@ -131,27 +132,30 @@ clears the stale MinIO containers; the volume can be removed by hand.
 
 ## Commands
 
+From `apps/api`:
+
 | Command | Description |
 |---|---|
-| `pnpm dev` | API in watch mode |
-| `pnpm build` | Build all workspaces |
-| `pnpm test` | Unit tests — no infrastructure needed |
-| `pnpm --filter @synapseos/api test:integration` | Integration tests — needs Postgres + Redis |
-| `pnpm lint` | ESLint — **includes architecture boundary enforcement** |
-| `pnpm typecheck` | Type check, no emit |
-| `pnpm db:migrate` | Create and apply a migration |
-| `pnpm --filter @synapseos/api db:seed` | Seed the bootstrap Admin |
-| `pnpm openapi:generate` | Regenerate `openapi.json` |
-| `pnpm openapi:check` | Fail if the committed spec is stale (CI gate) |
-| `pnpm infra:up` / `infra:down` | Start / stop containers |
-| `pnpm infra:reset` | Destroy volumes and recreate |
+| `uv run python -m synapseos.main` | Run the API |
+| `uv run pytest` | Unit, integration and contract tests — needs the compose Postgres, Redis and storage |
+| `uv run ruff format --check src tests e2e migrations scripts && uv run ruff check src tests e2e migrations scripts` | Format and lint |
+| `uv run mypy` | Strict type check |
+| `uv run lint-imports` | **Architecture boundary enforcement** |
+| `uv run alembic revision -m "..."` / `alembic upgrade head` | Create / apply a migration |
+| `uv run python -m synapseos.seed` | Seed the bootstrap Admin |
+| `uv run python scripts/openapi.py` | Regenerate `openapi.json` |
+| `uv run python scripts/openapi.py --check` | Fail if the committed spec is stale (CI gate) |
+| `docker build -t synapseos-api .` | Production image |
+
+From the repository root: `docker compose up -d` / `down` start and stop the
+containers; `docker compose down -v` destroys the volumes.
 
 ---
 
 ## Architecture rules that are enforced, not just documented
 
-`pnpm lint` fails the build on violations of either constraint below. Both run
-in CI. This is deliberate — architecture that lives only in a document erodes.
+`uv run lint-imports` fails the build on violations of either constraint
+below, and a test proves each rule rejects code that breaks it. Both run in CI. This is deliberate — architecture that lives only in a document erodes.
 
 **1. Clean Architecture layering.** Dependencies point inward:
 
@@ -161,24 +165,25 @@ interface ──┐
 infrastructure ──┘
 ```
 
-`domain/` may import nothing but `shared/`. This is what keeps Prisma types and
+`domain/` may import nothing but the `kernel`. This is what keeps database and
 HTTP concerns out of entities.
 
 **2. Module boundaries.** A module may not reach into another module's
-internals. Cross-module access goes through the target module's root barrel —
+internals. Cross-module access goes through the target module's root package —
 its published contract — or through domain events.
 
 ```
 modules/tasks/
-├── domain/           entities, value objects, invariants — zero dependencies
+├── domain/           entities, value objects, invariants — kernel only
 ├── application/      use cases, port interfaces
-├── infrastructure/   repository impls, adapters
-├── interface/        controllers, DTOs
-└── tasks.module.ts   DI wiring + the module's public surface
+├── infrastructure/   repository impls, adapters, wiring
+├── interface/        HTTP router, request/response models
+└── __init__.py       the module's public surface
 ```
 
-Adding a feature module? Copy `modules/tasks/` — the reference module — and
-register it in `app.module.ts`.
+Adding a feature module? Copy `modules/tasks/` — the reference module — wire
+it in `infra/container.py`, mount its router in `app.py`, and add it to the
+import-linter containers in `pyproject.toml`.
 
 ---
 
@@ -195,7 +200,7 @@ express "fetch someone else's data." See `IMPLEMENTATION_PLAN.md` §3.1.
 Roles are **not** a ladder. Admin holds every account-management capability and
 **no** access to employee workspace data; HR holds the workspace access Admin
 lacks, and every use of it writes an audit entry before the data is read. The
-grant table is `apps/api/src/shared/kernel/authority.ts` — one file, readable in
+grant table is `apps/api/src/synapseos/kernel/authority.py` — one file, readable in
 a minute, and the only place authority is defined.
 
 ---
@@ -204,6 +209,8 @@ a minute, and the only place authority is defined.
 
 1. Read the relevant section of `IMPLEMENTATION_PLAN.md` first.
 2. Record non-obvious decisions as an ADR in `docs/adr/`.
-3. Run `pnpm lint && pnpm typecheck && pnpm test` before pushing.
-4. If you changed an API surface, run `pnpm openapi:generate` and commit the
-   spec — CI fails on a stale one, because the frontend is generated from it.
+3. Run the format, lint, `mypy`, `lint-imports` and `pytest` commands above
+   before pushing.
+4. If you changed an API surface, run `uv run python scripts/openapi.py` and
+   commit the spec — CI fails on a stale one, because the frontend is built
+   against it.

@@ -71,11 +71,11 @@ never got a file stay `AWAITING_UPLOAD` and are harmless.
 
 **Confirm:** Postgres reachable from the API host; connection count against
 `max_connections`; disk space. After a release, check whether
-`prisma migrate deploy` completed (`SELECT * FROM _prisma_migrations ORDER BY
-finished_at DESC LIMIT 5`).
+`alembic upgrade head` completed (`SELECT version_num FROM alembic_version`
+should name the newest revision in `apps/api/migrations/versions`).
 
 **Fix:** a failed migration — roll the API back to the previous image (the
-schema change is additive) and fix forward; never edit `_prisma_migrations`
+schema change is additive) and fix forward; never edit `alembic_version`
 by hand. Data loss or corruption — restore per
 [backup-and-restore.md](backup-and-restore.md).
 

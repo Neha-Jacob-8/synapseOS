@@ -60,3 +60,34 @@ Remaining — all require a major upgrade of a direct dependency:
   adding with the first multi-service deployment.
 - **Antivirus scanning of uploads** (the optional hook from Phase 4). Needed
   before accepting files from outside the company.
+
+---
+
+## Addendum — the Python implementation (2026-12-09)
+
+The API was re-implemented in Python behind the same contract, and the
+TypeScript code reviewed above has been removed. What changed for this
+review:
+
+- **A01, A02, A07** — unchanged in design and re-tested: `WorkspaceScope`
+  (only `authorize()` constructs one), the owner predicate in every query,
+  Argon2id hashes and HS256 tokens interchangeable with the earlier
+  implementation, refresh rotation with reuse detection, and the Redis
+  denylist failing closed. The isolation suites were ported case for case.
+- **A03** — SQL goes through SQLAlchemy Core with bound parameters; the few
+  raw statements are `text()` with named parameters. Assistant tool inputs are
+  strict Pydantic models (`extra="forbid"`), so an injected `owner_id` is
+  still rejected rather than ignored.
+- **A05** — the same headers (strict CSP in production, `nosniff`,
+  `no-referrer`, `X-Frame-Options`, HSTS, `Cache-Control: no-store`) are set
+  by the API's own middleware and checked against the release image in CI.
+  `openapi.json` is now generated from the code, and each operation's
+  `security` is derived from its guard policy; a contract test calls every
+  secured operation anonymously and requires a 401.
+- **A06** — **the dependency section above describes the removed npm
+  dependencies and no longer applies.** The Python dependencies (`uv.lock`)
+  have not yet been audited. Run, from `apps/api`:
+  `uv export --frozen --no-dev --no-emit-project -o /tmp/requirements.txt && uvx pip-audit -r /tmp/requirements.txt`.
+- **Deliberately not done** — still accurate. Row-level security would need
+  each request's queries to run in a transaction that sets the current
+  subject, which the pooled SQLAlchemy engine does not do today.

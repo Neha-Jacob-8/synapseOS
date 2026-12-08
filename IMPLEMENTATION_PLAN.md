@@ -1457,14 +1457,13 @@ adds a chat surface **alongside** the existing UI.
 
 ## Part 6 — Python port (from 2026-12-07)
 
-The backend is being re-implemented in Python (`apps/api-py`: FastAPI,
-SQLAlchemy 2, Alembic, arq) at the project owner's request. Ground rules:
-the Python API serves the **same contract** (`openapi.json`), uses the **same
-schema** and the **same environment variables**, so the web client and
-existing data carry over unchanged. Progress is measured by
-`apps/api-py/scripts/parity.py` (operations served out of 54); the
-TypeScript backend is removed only when parity is complete and the browser
-end-to-end run passes against the Python API.
+The backend was re-implemented in Python (FastAPI, SQLAlchemy 2, Alembic, a
+Redis job queue) at the project owner's request, and now lives in `apps/api`.
+Ground rules: the Python API serves the **same contract** (`openapi.json`),
+uses the **same schema** and the **same environment variables**, so the web
+client and existing data carry over unchanged. Progress was measured as
+operations served out of 54; the TypeScript backend was removed only once all
+54 were served and the end-to-end runs passed against the Python API.
 
 | Step | Scope | State |
 |---|---|---|
@@ -1476,7 +1475,7 @@ end-to-end run passes against the Python API.
 | 6 | Meetings: two-step upload to the audio bucket, ffmpeg chunking (16 kHz mono FLAC, 10-minute chunks, 4-hour cap) and Groq Whisper transcription one chunk at a time, single-pass or part-then-merge summaries with action items, accept-into-task (idempotent per item, always the uploader's workspace), transcript corrections with revert and summary regeneration that keeps decided items; a shared Groq HTTP client with retry on 429/5xx | ✅ 43/54 |
 | 7 | Assistant: four domain agents with strict tool inputs that cannot name another user, an orchestrator that can only delegate (enforced by an import contract), parallel delegation capped at 4 per step and 6 per message with a 30 s timeout, the guard's scope object passed unchanged to every agent, write tools that only propose (confirm/cancel, never twice), conversation history for the orchestrator only, SSE progress, a daily token limit, per-agent usage for admins, and a Groq chat-model adapter | ✅ 52/54 |
 | 8 | Dashboard: a per-user read model rebuilt from outbox events (bursts collapse into one rebuild by comparing the job's enqueue time with the last rebuild), overdue and due-this-week worked out at read time, recommendations recomputed only when the open-task fingerprint changes (bit-identical to the TypeScript one) and validated against the user's own tasks; p95 5 ms against the 300 ms budget | ✅ 54/54 |
-| 9 | Image, browser e2e against Python, switch-over, remove TypeScript backend | ⬜ |
+| 9 | Switch-over: a production image (non-root, ffmpeg, migrations and the first-Admin seed as release steps, JSON logs throughout); `openapi.json` generated from the Python app with bearer security derived from each route's guard; end-to-end checks against the running image in CI (onboarding, tasks, presigned upload, search, dashboard, isolation, session rotation); the web client driven in a real browser against the Python API; the TypeScript backend and its pnpm workspace removed, the Python app moved to `apps/api` | ✅ |
 
 ## Part 5 — Deferred Decisions & Risks
 
