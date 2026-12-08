@@ -9,12 +9,12 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  NODE_VERSION: '20.19.5'
-
 jobs:
-  verify:
-    name: Lint, typecheck, test, build
+  # The API (apps/api): formatting, lint, strict types, architecture rules,
+  # migrations from scratch, the whole test suite against real Postgres,
+  # Redis and object storage, and an openapi.json that matches the code.
+  api:
+    name: API
     runs-on: ubuntu-latest
 
     services:
@@ -30,7 +30,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-
       redis:
         image: redis:7-alpine
         ports: ['6379:6379']
@@ -40,147 +39,91 @@ jobs:
           --health-timeout 3s
           --health-retries 10
 
+    defaults:
+      run:
+        working-directory: apps/api
+
     env:
-      NODE_ENV: test
+      # Integration tests refuse a database whose name does not end in `_test`
+      # (they TRUNCATE between cases) and Redis database 0 (they FLUSHDB).
+      TEST_DATABASE_URL: postgresql://synapseos:synapseos_dev_password@localhost:5432/synapseos_test?schema=public
+      TEST_REDIS_URL: redis://localhost:6379/1
+      # Alembic reads the same validated settings as the app; no .env in CI.
+      SYNAPSEOS_ENV_FILE: /dev/null
       DATABASE_URL: postgresql://synapseos:synapseos_dev_password@localhost:5432/synapseos_test?schema=public
       REDIS_URL: redis://localhost:6379
       STORAGE_ENDPOINT: http://localhost:9000
       STORAGE_ACCESS_KEY_ID: synapseos
       STORAGE_SECRET_ACCESS_KEY: synapseos_dev_password
-      CORS_ALLOWED_ORIGINS: http://localhost:5173
-      # Auth (Phase 1). CI-only values — real secrets never live in a workflow.
+      # CI-only value — real secrets never live in a workflow.
       JWT_SECRET: ci-only-signing-key-not-used-anywhere-else-0123456789
-      ACCESS_TOKEN_TTL_SECONDS: 600
-      REFRESH_TOKEN_TTL_DAYS: 14
-      TEMPORARY_PASSWORD_TTL_HOURS: 72
-      AUTH_COOKIE_SAMESITE: lax
-      # No GROQ_API_KEY in CI: summarisation is expected to be unavailable, and
-      # the tests assert it degrades cleanly rather than taking anything down.
-      GROQ_MODEL: openai/gpt-oss-120b
-      # Integration tests refuse to run against a database whose name does not
-      # end in `_test` — they TRUNCATE tables between cases.
-      TEST_DATABASE_URL: postgresql://synapseos:synapseos_dev_password@localhost:5432/synapseos_test?schema=public
-      # A separate Redis DATABASE. The harness calls FLUSHDB between tests and
-      # the app's workers consume the same queue names, so sharing db 0 with
-      # anything else makes tests both destructive and unreliable.
-      TEST_REDIS_URL: redis://localhost:6379/1
+      # No GROQ_API_KEY: model-backed features are expected to be unavailable,
+      # and the tests assert they degrade cleanly rather than take anything down.
 
     steps:
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
+      - uses: astral-sh/setup-uv@v6
         with:
-          version: 9.15.0
+          python-version: '3.12'
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-
-      # Object storage is a `docker run` rather than a `services:` entry: the
-      # buckets have to exist before the first upload, and a step can wait for
-      # the server and create them in one place. Mirrors the storage +
-      # storage-init pair in docker-compose.yml.
-      #
-      # RustFS, not MinIO: minio/minio no longer exists on Docker Hub or Quay,
-      # which is what broke CI from Dec 2026. Buckets are created with the AWS
-      # CLI that ships on GitHub's runners, so no second image is needed.
+      # A `docker run` rather than a `services:` entry: the buckets have to
+      # exist before the first upload, and a step can wait for the server and
+      # create them in one place. Mirrors storage + storage-init in
+      # docker-compose.yml. RustFS, not MinIO: minio/minio is no longer
+      # published. Buckets are made with the AWS CLI on GitHub's runners.
       - name: Start object storage
+        working-directory: .
         env:
           AWS_ACCESS_KEY_ID: synapseos
           AWS_SECRET_ACCESS_KEY: synapseos_dev_password
           AWS_DEFAULT_REGION: us-east-1
           AWS_ENDPOINT_URL: http://localhost:9000
-        run: |
-          docker run -d --name storage -p 9000:9000 \
-            -e RUSTFS_ACCESS_KEY=synapseos \
-            -e RUSTFS_SECRET_KEY=synapseos_dev_password \
-            -e RUSTFS_VOLUMES=/data \
-            rustfs/rustfs:1.0.7
-
-          aws configure set default.s3.addressing_style path
-          ready=no
-          for _ in $(seq 1 30); do
-            if aws s3api list-buckets >/dev/null 2>&1; then ready=yes; break; fi
-            sleep 1
-          done
-          if [ "$ready" != yes ]; then docker logs storage; exit 1; fi
-
-          for bucket in synapseos-documents synapseos-audio; do
-            aws s3api create-bucket --bucket "$bucket"
-          done
+        run: ./scripts/ci-storage.sh
 
       # Meeting audio is normalised and chunked by ffmpeg. The chunker's tests
-      # run the real binary and are only skipped outside CI, so it must be here.
+      # run the real binary and are only skipped outside CI.
       - name: Install ffmpeg
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Install
+        run: uv sync --frozen
 
-      # Workspace packages compile to `dist/`, and apps/api resolves
-      # `@synapseos/contracts` through it. Nothing had imported that package
-      # until the outbox landed, so the gap was invisible: typecheck runs
-      # BEFORE build, and a fresh clone has no dist to resolve against. It
-      # passed locally only because a stale build was lying around.
-      - name: Build workspace packages
-        run: pnpm --filter "./packages/**" build
+      - name: Format and lint
+        run: |
+          uv run ruff format --check src tests e2e migrations scripts
+          uv run ruff check src tests e2e migrations scripts
 
-      - name: Generate Prisma client
-        run: pnpm db:generate
+      - name: Types (strict)
+        run: uv run mypy
 
-      - name: Apply migrations
-        run: pnpm --filter @synapseos/api db:deploy
+      # Layering inside every module, module boundaries, and the orchestrator
+      # contract. tests/architecture also proves each rule REJECTS known-bad
+      # code — a rule that silently stops firing looks exactly like one obeyed.
+      - name: Architecture rules
+        run: uv run lint-imports
 
-      # Enforces BOTH Clean Architecture layering and modular-monolith module
-      # boundaries. A deliberate cross-module deep import must fail here —
-      # that is a Phase 0 exit criterion (IMPLEMENTATION_PLAN.md §2.1/§2.2).
-      - name: Lint (includes architecture boundary rules)
-        run: pnpm lint
+      # A fresh database built by Alembic alone.
+      - name: Migrations
+        run: uv run alembic upgrade head
 
-      - name: Typecheck
-        run: pnpm typecheck
+      - name: Tests
+        run: uv run pytest
 
-      # Includes the architecture regression guard
-      # (apps/api/test/architecture/boundaries.spec.ts). The lint step above
-      # only proves clean code is clean — it passes just as happily if the
-      # boundary rules silently stop firing, which has happened once already.
-      # That guard asserts the rules REJECT known-bad code.
-      - name: Test
-        run: pnpm test
+      # The web client is built against openapi.json. A stale file describes
+      # an API that no longer exists.
+      - name: openapi.json is current
+        run: uv run python scripts/openapi.py --check
 
-      - name: Build
-        run: pnpm build
-
-      # A real Nest app against real Postgres and Redis. Two suites:
-      #
-      #   integration/ — the Phase 1 exit criteria. Admin cannot read an
-      #     employee workspace, HR access writes exactly one audit entry, a
-      #     deactivated user's refresh token is rejected.
-      #
-      #   contract/ — asserts openapi.json tells the TRUTH about the server.
-      #     The frontend is generated from that file (§2.5), so a spec that
-      #     drifts becomes a runtime bug in someone else's codebase. Checks
-      #     every advertised route resolves, every operation documented as
-      #     secured rejects anonymous calls, live responses validate against
-      #     the published schemas, and the CORS/cookie behaviour holds.
-      - name: Integration and contract tests
-        run: pnpm --filter @synapseos/api test:integration
-
-      # The frontend is generated from openapi.json (§2.5). A stale spec means
-      # the client is built against an API that no longer exists.
-      - name: Verify openapi.json is current
-        run: pnpm openapi:check
-
-  # Phase 10: the release artifact itself. Builds the production image, runs
-  # the release step (migrations) from it, boots it in production mode, and
-  # checks readiness and security headers — so a Dockerfile that builds but
-  # cannot start (wrong Prisma engine, missing ffmpeg) fails here, not in a
-  # deploy.
+  # The release artifact itself. Builds the production image, runs the
+  # release steps (migrations, first-Admin seed) FROM it, boots it in
+  # production mode, then drives it end to end over HTTP — so an image that
+  # builds but cannot start, migrate, reach storage or run its workers fails
+  # here, not in a deploy.
   image:
     name: Release image
     runs-on: ubuntu-latest
-    needs: verify
+    needs: api
 
     services:
       postgres:
@@ -199,15 +142,28 @@ jobs:
         image: redis:7-alpine
         ports: ['6379:6379']
 
+    env:
+      E2E_BASE_URL: http://localhost:3000
+      E2E_ADMIN_EMAIL: release-admin@synapseos.local
+      E2E_ADMIN_PASSWORD: ci-only-release-admin-password
+
     steps:
       - uses: actions/checkout@v4
 
+      - name: Start object storage
+        env:
+          AWS_ACCESS_KEY_ID: synapseos
+          AWS_SECRET_ACCESS_KEY: synapseos_dev_password
+          AWS_DEFAULT_REGION: us-east-1
+          AWS_ENDPOINT_URL: http://localhost:9000
+        run: ./scripts/ci-storage.sh
+
       - name: Build
-        run: docker build -f apps/api/Dockerfile -t synapseos-api:ci .
+        run: docker build -t synapseos-api:ci apps/api
 
       - name: Production configuration (CI values only)
         run: |
-          cat > release.env <<'ENV'
+          cat > release.env <<ENV
           NODE_ENV=production
           DATABASE_URL=postgresql://synapseos:synapseos_dev_password@localhost:5432/synapseos_release
           REDIS_URL=redis://localhost:6379
@@ -217,13 +173,17 @@ jobs:
           STORAGE_ENDPOINT=http://localhost:9000
           STORAGE_ACCESS_KEY_ID=synapseos
           STORAGE_SECRET_ACCESS_KEY=synapseos_dev_password
-          GROQ_API_KEY=gsk_ci_placeholder_never_called
+          GROQ_API_KEY=gsk_ci_placeholder_never_valid
+          BOOTSTRAP_ADMIN_EMAIL=${E2E_ADMIN_EMAIL}
+          BOOTSTRAP_ADMIN_PASSWORD=${E2E_ADMIN_PASSWORD}
           ENV
 
-      - name: Release step — migrations from the image
-        run: docker run --rm --network host --env-file release.env synapseos-api:ci npx --no-install prisma migrate deploy
+      - name: Release steps — migrations and first-Admin seed, from the image
+        run: |
+          docker run --rm --network host --env-file release.env synapseos-api:ci alembic upgrade head
+          docker run --rm --network host --env-file release.env synapseos-api:ci python -m synapseos.seed
 
-      - name: Boot and check
+      - name: Boot
         run: |
           docker run -d --name api --network host --env-file release.env synapseos-api:ci
           for _ in $(seq 1 60); do
@@ -231,112 +191,36 @@ jobs:
             sleep 1
           done
           curl -sf http://localhost:3000/health/ready || { docker logs api; exit 1; }
-          headers=$(curl -sI http://localhost:3000/api/v1/tasks)
-          echo "$headers"
-          echo "$headers" | grep -qi "content-security-policy: default-src 'none'"
-          echo "$headers" | grep -qi "strict-transport-security"
-          echo "$headers" | grep -qi "cache-control: no-store"
-          docker exec api sh -c 'test "$(whoami)" = node && ffmpeg -version > /dev/null'
-
-  # The Python implementation (apps/api-py), being ported module by module
-  # behind the same API contract. Runs beside the TypeScript job until the
-  # switch-over, then replaces it.
-  python:
-    name: Python API
-    runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: pgvector/pgvector:pg16
-        env:
-          POSTGRES_USER: synapseos
-          POSTGRES_PASSWORD: synapseos_dev_password
-          POSTGRES_DB: synapseos_test
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U synapseos"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      redis:
-        image: redis:7-alpine
-        ports: ['6379:6379']
-
-    defaults:
-      run:
-        working-directory: apps/api-py
-
-    env:
-      TEST_DATABASE_URL: postgresql://synapseos:synapseos_dev_password@localhost:5432/synapseos_test?schema=public
-      TEST_REDIS_URL: redis://localhost:6379/1
-      # Alembic reads the same validated settings as the app.
-      SYNAPSEOS_ENV_FILE: /dev/null
-      DATABASE_URL: postgresql://synapseos:synapseos_dev_password@localhost:5432/synapseos_test?schema=public
-      REDIS_URL: redis://localhost:6379
-      STORAGE_ENDPOINT: http://localhost:9000
-      STORAGE_ACCESS_KEY_ID: synapseos
-      STORAGE_SECRET_ACCESS_KEY: synapseos_dev_password
-      JWT_SECRET: ci-only-signing-key-not-used-anywhere-else-0123456789
-
-    steps:
-      - uses: actions/checkout@v4
+          docker exec api sh -c 'test "$(whoami)" = synapseos && ffmpeg -version > /dev/null'
 
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: '3.12'
 
-      # Same storage setup as the TypeScript job: the documents suite PUTs to
-      # real presigned URLs.
-      - name: Start object storage
-        env:
-          AWS_ACCESS_KEY_ID: synapseos
-          AWS_SECRET_ACCESS_KEY: synapseos_dev_password
-          AWS_DEFAULT_REGION: us-east-1
-          AWS_ENDPOINT_URL: http://localhost:9000
+      - name: End to end against the running image
+        working-directory: apps/api
         run: |
-          docker run -d --name storage -p 9000:9000 \
-            -e RUSTFS_ACCESS_KEY=synapseos \
-            -e RUSTFS_SECRET_KEY=synapseos_dev_password \
-            -e RUSTFS_VOLUMES=/data \
-            rustfs/rustfs:1.0.7
+          uv sync --frozen
+          uv run pytest e2e
 
-          aws configure set default.s3.addressing_style path
-          ready=no
-          for _ in $(seq 1 30); do
-            if aws s3api list-buckets >/dev/null 2>&1; then ready=yes; break; fi
-            sleep 1
-          done
-          if [ "$ready" != yes ]; then docker logs storage; exit 1; fi
+      - name: Image logs
+        if: always()
+        run: docker logs api 2>&1 | tail -200 || true
 
-          for bucket in synapseos-documents synapseos-audio; do
-            aws s3api create-bucket --bucket "$bucket"
-          done
-
-      # The chunker's tests run the real binary and are only skipped outside CI.
-      - name: Install ffmpeg
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
-
-      - name: Install
-        run: uv sync --frozen
-
-      - name: Format and lint
-        run: |
-          uv run ruff format --check src tests migrations scripts
-          uv run ruff check src tests migrations scripts
-
-      - name: Types (strict)
-        run: uv run mypy
-
-      - name: Architecture rules
-        run: uv run lint-imports
-
-      # A fresh database built by Alembic alone — the baseline replays the
-      # schema exactly, so the tests below run against it.
-      - name: Migrations
-        run: uv run alembic upgrade head
-
-      - name: Tests
-        run: uv run pytest
-
-      - name: Contract parity (report)
-        run: uv run python scripts/parity.py
+  # The web client: types and a production build.
+  web:
+    name: Web client
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.19.5'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
