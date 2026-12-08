@@ -70,6 +70,29 @@ async def test_a_failure_backs_off_then_retries(harness: Harness, queues: JobQue
     assert await queues.depth(QUEUE) == type(await queues.depth(QUEUE))(0, 0, 0)
 
 
+async def test_a_job_keeps_its_enqueue_time_across_retries(harness: Harness, queues: JobQueues) -> None:
+    """Projections compare it with their last rebuild; a retry must not look newer."""
+    seen: list[int | None] = []
+
+    async def flaky(job: Job) -> None:
+        seen.append(job.enqueued_at_ms)
+        if len(seen) == 1:
+            raise RuntimeError("transient")
+
+    before = int(time.time() * 1000)
+    await queues.enqueue(QUEUE, "flaky", {}, job_id="stamped")
+    after = int(time.time() * 1000)
+    worker = Worker(queues, QUEUE, flaky)
+    await worker.run_one()
+    await make_due(harness, "stamped")
+    await worker.run_one()
+
+    assert len(seen) == 2
+    assert seen[0] == seen[1]
+    assert seen[0] is not None
+    assert before <= seen[0] <= after
+
+
 async def test_an_exhausted_job_is_dead_lettered(harness: Harness, queues: JobQueues) -> None:
     finals: list[bool] = []
 

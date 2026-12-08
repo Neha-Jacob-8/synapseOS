@@ -60,6 +60,9 @@ class Job:
     data: dict[str, Any]
     attempts_made: int
     max_attempts: int
+    # When it was first enqueued (BullMQ's `job.timestamp`). None only for a
+    # job recorded before this field existed.
+    enqueued_at_ms: int | None = None
 
     @property
     def final_attempt(self) -> bool:
@@ -105,6 +108,7 @@ class JobQueues:
             "attempts_made": 0,
             "max_attempts": max_attempts,
             "state": "waiting",
+            "enqueued_at_ms": _now_ms(),
         }
         created = await self._redis.set(_key(queue, "job", job_id), json.dumps(record), nx=True)
         if not created:
@@ -123,7 +127,13 @@ class JobQueues:
             return None
         record = json.loads(raw)
         return Job(
-            job_id, queue, record["name"], record["data"], record["attempts_made"], record["max_attempts"]
+            job_id,
+            queue,
+            record["name"],
+            record["data"],
+            record["attempts_made"],
+            record["max_attempts"],
+            record.get("enqueued_at_ms"),
         )
 
     async def complete(self, job: Job) -> None:
@@ -172,6 +182,7 @@ class JobQueues:
             "max_attempts": job.max_attempts,
             "state": state,
             "error": error,
+            "enqueued_at_ms": job.enqueued_at_ms,
         }
         await self._redis.set(_key(job.queue, "job", job.id), json.dumps(record), ex=ttl)
 
