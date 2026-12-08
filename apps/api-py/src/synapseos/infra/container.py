@@ -23,6 +23,7 @@ from synapseos.infra.storage import S3AudioStorage, S3BucketStorage, create_s3_c
 from synapseos.kernel import AccessPolicy, AudioStorage, Clock, EmbeddingProvider, FileStorage, SystemClock
 from synapseos.modules.assistant.infrastructure.wiring import AssistantServices, build_assistant
 from synapseos.modules.audit.infrastructure.wiring import AuditServices, build_audit
+from synapseos.modules.dashboard.infrastructure.wiring import DashboardServices, build_dashboard
 from synapseos.modules.documents.infrastructure.groq_summariser import GroqDocumentSummariser
 from synapseos.modules.documents.infrastructure.wiring import DocumentServices, build_documents
 from synapseos.modules.health import HealthProbe
@@ -57,6 +58,7 @@ class Container:
     search: SearchServices
     meetings: MeetingServices
     assistant: AssistantServices
+    dashboard: DashboardServices
     groq: GroqClient | None = None
     health_probes: list[HealthProbe] = field(default_factory=list)
 
@@ -121,13 +123,20 @@ class Container:
                 documents=documents.use_cases,
                 search=search.search,
             ),
+            dashboard=build_dashboard(settings=settings, db=engine, queues=queues, clock=clock, groq=groq),
             groq=groq,
             health_probes=[DatabaseHealthProbe(engine)],
         )
 
     @property
     def workers(self) -> list[Worker | Periodic]:
-        return [self.documents.worker, self.meetings.worker, self.search.worker, self.search.backfill_sweep]
+        return [
+            self.documents.worker,
+            self.meetings.worker,
+            self.search.worker,
+            self.search.backfill_sweep,
+            self.dashboard.worker,
+        ]
 
     async def start_background(self) -> None:
         """The relay and the queue workers, in-process. Gated by

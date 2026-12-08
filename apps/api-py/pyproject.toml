@@ -115,6 +115,7 @@ layers = ["interface | infrastructure", "application", "(domain)"]
 containers = [
   "synapseos.modules.assistant",
   "synapseos.modules.audit",
+  "synapseos.modules.dashboard",
   "synapseos.modules.documents",
   "synapseos.modules.health",
   "synapseos.modules.identity",
