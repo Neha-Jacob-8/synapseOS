@@ -111,6 +111,7 @@ containers = [
   "synapseos.modules.documents",
   "synapseos.modules.health",
   "synapseos.modules.identity",
+  "synapseos.modules.meetings",
   "synapseos.modules.search",
   "synapseos.modules.tasks",
 ]

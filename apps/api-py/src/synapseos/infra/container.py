@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from synapseos.infra.config import Settings
 from synapseos.infra.db import create_engine
 from synapseos.infra.embedding import JinaEmbeddingProvider
+from synapseos.infra.groq import GroqClient
 from synapseos.infra.jobs import JobQueues, Periodic, Worker
 from synapseos.infra.outbox_relay import OutboxRelay
 from synapseos.infra.rate_limit import RateLimiter
@@ -26,6 +27,7 @@ from synapseos.modules.documents.infrastructure.wiring import DocumentServices, 
 from synapseos.modules.health import HealthProbe
 from synapseos.modules.health.infrastructure.database_probe import DatabaseHealthProbe
 from synapseos.modules.identity.infrastructure.wiring import IdentityServices, build_identity
+from synapseos.modules.meetings.infrastructure.wiring import MeetingServices, build_meetings
 from synapseos.modules.search.infrastructure.wiring import SearchServices, build_search
 from synapseos.modules.tasks.infrastructure.wiring import TaskServices, build_tasks
 
@@ -52,6 +54,8 @@ class Container:
     tasks: TaskServices
     documents: DocumentServices
     search: SearchServices
+    meetings: MeetingServices
+    groq: GroqClient | None = None
     health_probes: list[HealthProbe] = field(default_factory=list)
 
     @classmethod
@@ -67,6 +71,10 @@ class Container:
         embeddings = JinaEmbeddingProvider(
             settings.JINA_API_KEY, settings.JINA_EMBEDDING_MODEL, settings.JINA_EMBEDDING_DIMENSIONS
         )
+        # One connection pool for every Groq caller; None when no key is set.
+        groq = GroqClient(settings.GROQ_API_KEY) if settings.GROQ_API_KEY else None
+        audio_storage = S3AudioStorage(s3, settings.STORAGE_BUCKET_AUDIO)
+        tasks = build_tasks(engine, clock)
         return cls(
             settings=settings,
             engine=engine,
@@ -75,7 +83,7 @@ class Container:
             access_policy=policy,
             rate_limiter=RateLimiter(redis, enabled=settings.RATE_LIMIT_ENABLED),
             storage=storage,
-            audio_storage=S3AudioStorage(s3, settings.STORAGE_BUCKET_AUDIO),
+            audio_storage=audio_storage,
             queues=queues,
             relay=OutboxRelay(engine, queues),
             embeddings=embeddings,
@@ -83,19 +91,29 @@ class Container:
             identity=build_identity(
                 settings=settings, db=engine, redis=redis, clock=clock, audit=audit.trail, policy=policy
             ),
-            tasks=build_tasks(engine, clock),
+            tasks=tasks,
             documents=build_documents(
                 settings=settings, db=engine, storage=storage, queues=queues, clock=clock
             ),
             search=build_search(
                 db=engine, queues=queues, embeddings=embeddings, min_similarity=settings.SEARCH_MIN_SIMILARITY
             ),
+            meetings=build_meetings(
+                settings=settings,
+                db=engine,
+                storage=audio_storage,
+                queues=queues,
+                clock=clock,
+                tasks=tasks.use_cases,
+                groq=groq,
+            ),
+            groq=groq,
             health_probes=[DatabaseHealthProbe(engine)],
         )
 
     @property
     def workers(self) -> list[Worker | Periodic]:
-        return [self.documents.worker, self.search.worker, self.search.backfill_sweep]
+        return [self.documents.worker, self.meetings.worker, self.search.worker, self.search.backfill_sweep]
 
     async def start_background(self) -> None:
         """The relay and the queue workers, in-process. Gated by
@@ -114,6 +132,8 @@ class Container:
         await self.stop_background()
         if isinstance(self.documents.summariser, GroqDocumentSummariser):
             await self.documents.summariser.aclose()
+        if self.groq is not None:
+            await self.groq.aclose()
         if isinstance(self.embeddings, JinaEmbeddingProvider):
             await self.embeddings.aclose()
         await self.redis.aclose()
