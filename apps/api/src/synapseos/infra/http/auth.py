@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Annotated, Any, TypeVar
 from fastapi import Depends, Query, Request
 
 from synapseos.infra.rate_limit import RateLimitBucket
+from synapseos.infra.row_security import bind_subject
 from synapseos.kernel import (
     AccessTokenClaims,
     AuthenticatedActor,
@@ -151,7 +152,7 @@ async def enforce_route_policy(request: Request) -> None:
         if requested is not None and not is_uuid(requested):
             raise ValidationError("subjectUserId must be a UUID", "request.invalid_subject")
         justification = (request.query_params.get("justification") or "").strip()[:1000] or None
-        request.state.workspace_scope = await WorkspaceScope.authorize(
+        scope = await WorkspaceScope.authorize(
             actor=actor,
             subject_user_id=UserId(requested) if requested is not None else actor.user_id,
             policy=container.access_policy,
@@ -159,6 +160,10 @@ async def enforce_route_policy(request: Request) -> None:
             audit=container.audit.trail,
             justification=justification,
         )
+        request.state.workspace_scope = scope
+        # The database's half of the same decision: row-level security admits
+        # this subject's rows, and only theirs, for the rest of the request.
+        bind_subject(scope.subject_user_id)
 
 
 def _current_actor(request: Request) -> AuthenticatedActor:

@@ -7,6 +7,8 @@ chain, the revocation store, the audit write — so the harness uses the same
 
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import re
 import uuid
 from collections.abc import Mapping
@@ -23,8 +25,10 @@ from synapseos.app import create_app
 from synapseos.infra.config import Settings
 from synapseos.infra.container import Container
 from synapseos.infra.http.auth import CurrentScope, route_policy
+from synapseos.infra.row_security import as_system, clear_row_access
 from synapseos.kernel import new_id
 from synapseos.modules.identity.interface.refresh_cookie import REFRESH_COOKIE
+from tests.database import ensure_app_role
 
 API = "/api/v1"
 
@@ -74,7 +78,14 @@ class Http:
             merged["Cookie"] = f"{REFRESH_COOKIE}={cookie}"
         self._client.cookies.clear()
         try:
-            return await self._client.request(method, url, json=json, headers=merged, params=params)
+            # Its own task, as under a real server: what the request binds in
+            # its context (the row-security subject, the request id) must not
+            # leak back into the test, or into the next request.
+            clean = contextvars.copy_context()
+            clean.run(clear_row_access)
+            return await asyncio.create_task(
+                self._client.request(method, url, json=json, headers=merged, params=params), context=clean
+            )
         finally:
             self._client.cookies.clear()
 
@@ -124,6 +135,7 @@ class Harness:
         if urlsplit(settings.REDIS_URL).path.strip("/") in ("", "0"):
             raise RuntimeError("Harness refuses Redis database 0 — it calls FLUSHDB. Use /1 or higher.")
 
+        await ensure_app_role()
         app = create_app(settings, container=container)
         for router in (probe_router, *routers):
             app.include_router(router)
@@ -181,7 +193,12 @@ class Harness:
 
     async def query(self, sql: str, **params: Any) -> list[dict[str, Any]]:
         """Raw SQL, committed; rows with UUIDs as strings — the form every API
-        response uses. Write statements need RETURNING to produce rows."""
+        response uses. Write statements need RETURNING to produce rows.
+        As the system: fixtures set up and inspect every user's rows."""
+        with as_system():
+            return await self._query(sql, params)
+
+    async def _query(self, sql: str, params: Mapping[str, Any]) -> list[dict[str, Any]]:
         async with self.container.engine.begin() as conn:
             rows = await conn.execute(text(sql), params)
             if not rows.returns_rows:

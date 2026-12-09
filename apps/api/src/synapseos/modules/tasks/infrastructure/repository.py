@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from synapseos.infra.db import is_unique_violation
 from synapseos.infra.outbox import correlation_id, write_events, write_outbox
+from synapseos.infra.row_security import as_system
 from synapseos.infra.schema import audit_entries, tasks
 from synapseos.kernel import AuditRecord, ConflictError, TaskId, UserId, WorkspaceScope, utc_now
 from synapseos.modules.tasks.application.ports import TaskPage, TaskQuery, TaskRepository
@@ -139,6 +140,14 @@ class SqlTaskRepository(TaskRepository):
             raise
 
     async def reassign(self, scope: WorkspaceScope, task: Task, audit: AuditRecord) -> bool:
+        # The one write that moves a row OUT of the subject's workspace, which
+        # row-level security rightly refuses to a subject-bound connection. It
+        # runs as the system, still confined by the source-workspace predicate
+        # below; the use case has already authorized both ends.
+        with as_system():
+            return await self._reassign(scope, task, audit)
+
+    async def _reassign(self, scope: WorkspaceScope, task: Task, audit: AuditRecord) -> bool:
         async with self._db.begin() as conn:
             # Still in the source workspace? A concurrent reassign or delete
             # leaves zero rows, and nothing below is written.

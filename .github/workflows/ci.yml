@@ -183,9 +183,24 @@ jobs:
           docker run --rm --network host --env-file release.env synapseos-api:ci alembic upgrade head
           docker run --rm --network host --env-file release.env synapseos-api:ci python -m synapseos.seed
 
+      - name: An ordinary database role for the API, as in production
+        # Superusers ignore row-level security. Migrations and the seed ran as
+        # the owner; the API runs as a role the policies bind.
+        env:
+          PGPASSWORD: synapseos_dev_password
+        run: |
+          psql -v ON_ERROR_STOP=1 -h localhost -U synapseos -d synapseos_release <<'SQL'
+          CREATE ROLE synapseos_app LOGIN PASSWORD 'ci-only-app-role-password' NOSUPERUSER NOBYPASSRLS;
+          GRANT USAGE ON SCHEMA public TO synapseos_app;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO synapseos_app;
+          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO synapseos_app;
+          SQL
+
       - name: Boot
         run: |
-          docker run -d --name api --network host --env-file release.env synapseos-api:ci
+          docker run -d --name api --network host --env-file release.env \
+            -e DATABASE_URL=postgresql://synapseos_app:ci-only-app-role-password@localhost:5432/synapseos_release \
+            synapseos-api:ci
           for _ in $(seq 1 60); do
             curl -sf http://localhost:3000/health/ready > /dev/null && break
             sleep 1

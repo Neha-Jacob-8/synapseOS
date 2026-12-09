@@ -10,11 +10,7 @@ import os
 from typing import Any
 
 from synapseos.infra.config import Settings, load_settings
-
-TEST_DATABASE_URL = os.environ.get(
-    "TEST_DATABASE_URL",
-    "postgresql://synapseos:synapseos_dev_password@localhost:5433/synapseos_test?schema=public",
-)
+from tests.database import APP_DATABASE_URL, TEST_DATABASE_URL
 
 BASE_ENV: dict[str, Any] = {
     "NODE_ENV": "test",
@@ -39,11 +35,18 @@ from collections.abc import AsyncIterator  # noqa: E402
 
 import pytest  # noqa: E402
 
+from synapseos.infra.row_security import as_system  # noqa: E402
 from tests.harness import Harness  # noqa: E402
 
 # What the TypeScript suite's setup-env pinned: no background relay racing the
 # tests, and the single-agent harness route available.
-INTEGRATION_ENV = {"OUTBOX_RELAY_ENABLED": "false", "ASSISTANT_HARNESS_ENABLED": "true"}
+# And the application connects as an ordinary role, so row-level security is
+# in force for every integration test (see tests/database.py).
+INTEGRATION_ENV = {
+    "OUTBOX_RELAY_ENABLED": "false",
+    "ASSISTANT_HARNESS_ENABLED": "true",
+    "DATABASE_URL": APP_DATABASE_URL,
+}
 
 
 @pytest.fixture(scope="session")
@@ -51,6 +54,15 @@ async def session_harness() -> AsyncIterator[Harness]:
     harness = await Harness.start(make_settings(**INTEGRATION_ENV))
     yield harness
     await harness.stop()
+
+
+@pytest.fixture(autouse=True)
+async def acts_as_system() -> AsyncIterator[None]:
+    """Test code plays the parts of fixtures and workers, which span users, so
+    it acts as the system. Requests do not inherit this: the harness starts
+    each one in a clean context, exactly as a server does."""
+    with as_system():
+        yield
 
 
 @pytest.fixture

@@ -19,6 +19,7 @@ from synapseos.infra.groq import GroqClient
 from synapseos.infra.jobs import JobQueues, Periodic, Worker
 from synapseos.infra.outbox_relay import OutboxRelay
 from synapseos.infra.rate_limit import RateLimiter
+from synapseos.infra.row_security import install_row_security
 from synapseos.infra.storage import S3AudioStorage, S3BucketStorage, create_s3_client
 from synapseos.kernel import AccessPolicy, AudioStorage, Clock, EmbeddingProvider, FileStorage, SystemClock
 from synapseos.modules.assistant.infrastructure.wiring import AssistantServices, build_assistant
@@ -65,6 +66,7 @@ class Container:
     @classmethod
     def build(cls, settings: Settings, *, clock: Clock | None = None) -> Container:
         engine = create_engine(settings)
+        install_row_security(engine)
         redis = create_redis(settings)
         clock = clock or SystemClock()
         policy = AccessPolicy()

@@ -29,6 +29,7 @@ from typing import Any, Final
 import structlog
 from redis.asyncio import Redis
 
+from synapseos.infra.row_security import as_system
 from synapseos.infra.tracing import job_span, mark_failed
 from synapseos.kernel import iso, utc_now
 
@@ -234,7 +235,10 @@ class Worker:
         carried = job.data.get("traceContext")
         with job_span(self.queue, job.name, job.id, carried if isinstance(carried, dict) else None) as span:
             try:
-                await self._handler(job)
+                # Jobs span users (a projection rebuilds whoever the event names),
+                # and carry no request scope: they act as the system.
+                with as_system():
+                    await self._handler(job)
             except Exception as error:
                 mark_failed(span, error)
                 logger.warning("job_failed", queue=self.queue, job=job.name, job_id=job.id, exc_info=True)
@@ -291,7 +295,8 @@ class Periodic:
             if self._stopping.is_set():
                 return
             try:
-                await self._action()
+                with as_system():
+                    await self._action()
             except Exception:
                 logger.exception("periodic_task_failed", name=self.name)
 
