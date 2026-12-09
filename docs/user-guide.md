@@ -35,6 +35,10 @@ If processing fails, the document says why. Some failures need you to act (a
 password-protected PDF, or a scan with no text in it — export a text version);
 others are temporary, and **Retry** runs the failed step again.
 
+If your organisation scans uploads for malware, a file the scanner flags is
+rejected with the reason shown, and deleted; it cannot be retried or
+downloaded. Ask IT if you believe it was flagged by mistake.
+
 ## Meetings
 
 Upload a recording (MP3, M4A, WAV, WebM, OGG, FLAC, or MP4 and WebM video) up to 500 MB
@@ -88,3 +92,19 @@ recorded** in an audit log that HR cannot change and that administrators
 review. While HR is working in your workspace, the screen shows a clear
 banner. HR's assistant conversations about your workspace are theirs, not
 yours, and you cannot see them; they cannot see your conversations either.
+
+From inside an employee's workspace, HR can also **reassign** one of their
+tasks to another active employee — for example when someone moves team or
+goes on leave. The task leaves the first workspace and appears in the
+second, and the move is recorded in the audit log. Nobody else can move a
+task: employees cannot hand their own tasks to a colleague, and
+administrators cannot open employee workspaces at all.
+
+## For administrators
+
+**Assistant Usage** shows, for the last day, week, month or quarter, how
+often each assistant agent ran, how many runs failed, the tokens they used
+(and how much came from the provider's cache), and how many specialists the
+assistant consults per question on average. It shows counts only — never what
+anyone asked. A rising number of specialists per question is the first sign
+that the assistant is routing questions badly.

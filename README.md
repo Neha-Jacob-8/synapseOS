@@ -24,6 +24,13 @@ your confirmation — all behind the `WorkspaceScope` authorization primitive,
 hardened, load-tested and packaged as a production image — with a web client
 in `frontend/` for every feature, including HR's audited elevated access.
 
+Since then: HR can reassign a task between employees (audited); admins have
+an assistant-usage screen; Postgres **row-level security** isolates every
+workspace table beneath the application's own checks; uploads can be scanned
+for malware (ClamAV); and OpenTelemetry tracing follows a request through the
+outbox into its workers. The last two are optional, switched on by
+configuration.
+
 The API is **Python** (FastAPI). It was first built in TypeScript (NestJS)
 and ported module by module behind the same contract, schema and
 configuration; the TypeScript implementation has been removed. See Part 6 of
@@ -42,12 +49,12 @@ Operating it: [deployment](docs/runbooks/deployment.md) ·
 | 1 | Identity & access, `WorkspaceScope` | ✅ |
 | 2 | API contract & frontend integration | ✅ |
 | 3 | Tasks (reference module) | ✅ |
-| 4 | Async infrastructure & documents | ✅ API |
-| 5 | Hybrid search | ✅ API |
-| 6 | Meetings: transcription, summary, action items → tasks | ✅ API |
-| 7 | Domain sub-agents | ✅ API |
-| 8 | Chatbot orchestrator | ✅ API |
-| 9 | Dashboard & recommendations | ✅ API |
+| 4 | Async infrastructure & documents | ✅ |
+| 5 | Hybrid search | ✅ |
+| 6 | Meetings: transcription, summary, action items → tasks | ✅ |
+| 7 | Domain sub-agents | ✅ |
+| 8 | Chatbot orchestrator | ✅ |
+| 9 | Dashboard & recommendations | ✅ |
 | 10 | Hardening & release | ✅ |
 
 ---
@@ -138,6 +145,7 @@ From `apps/api`:
 |---|---|
 | `uv run python -m synapseos.main` | Run the API |
 | `uv run pytest` | Unit, integration and contract tests — needs the compose Postgres, Redis and storage |
+| `uv run pytest -m eval -s tests/eval` | Live evaluations (search relevance, assistant routing) — needs `JINA_API_KEY` / `GROQ_API_KEY` |
 | `uv run ruff format --check src tests e2e migrations scripts && uv run ruff check src tests e2e migrations scripts` | Format and lint |
 | `uv run mypy` | Strict type check |
 | `uv run lint-imports` | **Architecture boundary enforcement** |

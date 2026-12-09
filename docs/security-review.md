@@ -91,3 +91,50 @@ review:
 - **Deliberately not done** — still accurate. Row-level security would need
   each request's queries to run in a transaction that sets the current
   subject, which the pooled SQLAlchemy engine does not do today.
+
+---
+
+## Addendum — closing the deferred items (2026-12-10)
+
+All three items under "Deliberately not done" are now built. One new
+trade-off is recorded below.
+
+- **Row-level security — done.** Migration `0004` enables and *forces*
+  policies on the ten workspace tables (messages and pending actions through
+  their conversation). Each connection taken from the pool is stamped with
+  the subject the guard authorized, or as the system for background workers;
+  with neither, the workspace tables return no rows, so a forgotten predicate
+  fails closed. The integration suite now runs as an ordinary role with the
+  policies in force; dedicated tests run unfiltered queries and show them
+  confined to the subject, refuse cross-workspace writes, and show no subject
+  carried across pooled connections. Disabling the binding fails 20 tests.
+  Reassignment — the one write that moves a row out of a workspace — runs as
+  the system inside its own source-workspace predicate. Cost under load: about
+  8% throughput, p95 within 3 ms. **Requires** the API to connect as a
+  non-superuser, non-`BYPASSRLS` role (deployment runbook); CI runs the
+  release image that way.
+- **Malware scanning — done, optional.** `MALWARE_SCAN_URL` (clamd). Bytes
+  are scanned before any parser; infected files are rejected and deleted;
+  no verdict is never treated as clean. Verified against ClamAV 1.4 with the
+  EICAR file. Still to be **switched on** before accepting outside files.
+- **Tracing — done, optional.** `OTEL_EXPORTER_OTLP_ENDPOINT`. Outbox rows
+  now carry the W3C trace context (ids only, no content).
+- **A07 — refresh retry window (new trade-off).** A browser reloading
+  mid-refresh, or two tabs refreshing together, presented the retired token
+  again and reuse detection ended the session. Now, within 10 seconds of a
+  rotation and only while no successor has been used, a replay is treated as
+  a lost response: the unused successors are revoked and a new one issued,
+  under a lock, so the family keeps one live token. What is given up: a token
+  copied and replayed inside that window, before the legitimate client used
+  its successor, is not detected as theft; the legitimate client is signed out
+  at its next refresh instead. Outside the window, after a successor was used,
+  or after logout, detection is as before. Identity providers' "reuse
+  interval" settings make the same trade.
+- **Task reassignment (A01).** Only HR, only from an employee's workspace via
+  audited elevated access, only to an active employee; the move and its
+  `TASK_REASSIGNED` audit entry commit together. Admins (no workspace access)
+  and employees (it would write into a colleague's workspace) are refused.
+- **A06 — still open.** The Python dependency audit has not been run (it
+  was not permitted from the development session). Run it from `apps/api`
+  with the command in the previous addendum before release; OpenTelemetry
+  packages were added since.

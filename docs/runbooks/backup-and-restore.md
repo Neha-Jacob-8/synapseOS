@@ -13,6 +13,15 @@ tokens live in Postgres) and resets rate-limit counters. Queued jobs are
 recoverable because every job starts from an outbox row in Postgres; anything
 in flight is re-run by the stage's retry, which is idempotent.
 
+## Which database role
+
+Back up and restore as a **superuser or a role with `BYPASSRLS`** — not as
+the API's role, and not as a plain owner. The workspace tables have
+row-level security (see [deployment](deployment.md#database-roles-and-row-level-security)):
+`pg_dump` refuses a table whose policies would hide rows from it, and a
+restore cannot load rows into one, rather than silently copying part of the
+data. A refusal here means the wrong role, never a partial backup.
+
 ## Taking a backup
 
 ```bash

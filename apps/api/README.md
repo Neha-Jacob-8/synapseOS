@@ -38,14 +38,30 @@ uv run pytest                                # needs the compose Postgres, Redis
 uv run python scripts/openapi.py --check     # openapi.json matches the code
 ```
 
+The integration tests connect as `synapseos_app`, an ordinary role they
+create on first run, so row-level security is in force for every test
+(`tests/database.py` explains why the superuser cannot be used).
+
+Live evaluations against real model providers are not part of the default
+run, and cost API calls:
+
+```bash
+JINA_API_KEY=... uv run pytest -m eval -s tests/eval/test_search_relevance.py   # search relevance
+GROQ_API_KEY=... uv run pytest -m eval -s tests/eval/test_assistant_live.py     # agents + routing (≥90%)
+```
+
 ## Release
 
 ```bash
 docker build -t synapseos-api .
-docker run --rm --env-file prod.env synapseos-api alembic upgrade head
-docker run --rm --env-file prod.env synapseos-api python -m synapseos.seed   # first deployment only
-docker run -d --env-file prod.env -p 3000:3000 synapseos-api
+docker run --rm --env-file owner.env synapseos-api alembic upgrade head
+docker run --rm --env-file owner.env synapseos-api python -m synapseos.seed   # first deployment only
+docker run -d --env-file prod.env -p 3000:3000 synapseos-api                 # as the ordinary app role
 ```
+
+Migrations and the seed run as the database owner; the API as an ordinary
+role, or row-level security has no effect — see
+[the deployment runbook](../../docs/runbooks/deployment.md#database-roles-and-row-level-security).
 
 `e2e/` drives a running server over HTTP only — onboarding, tasks, a presigned
 upload to storage, search, the dashboard, isolation and session rotation. CI

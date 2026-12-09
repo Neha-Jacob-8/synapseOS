@@ -36,6 +36,8 @@ Migrations are a **separate release step**, never part of container start:
    ```bash
    docker run --rm --env-file prod.env synapseos-api:<version> python -m synapseos.seed
    ```
+   Run migrations and the seed as the database **owner**, never as the role
+   the API uses (next section).
 3. **Roll** the API containers to the new image, one at a time, waiting for
    `/health/ready` before moving on.
 
@@ -45,6 +47,30 @@ failing one job.
 
 Migrations in this repository are additive within a release, so the previous
 API version keeps working against the migrated schema during the roll.
+
+## Database roles and row-level security
+
+Every workspace table has a Postgres row-level security policy (migration
+`0004`): a connection only sees rows of the workspace its request was
+authorized for, and background workers act as the system. The policies bind
+any role **except a superuser or a role with `BYPASSRLS`** — so the API must
+connect as an ordinary role, or this layer does nothing. Once, as the owner:
+
+```sql
+CREATE ROLE synapseos_app LOGIN PASSWORD '<generated>' NOSUPERUSER NOBYPASSRLS;
+GRANT USAGE ON SCHEMA public TO synapseos_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO synapseos_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO synapseos_app;
+-- Tables added by later migrations:
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO synapseos_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO synapseos_app;
+```
+
+Then give the API containers `DATABASE_URL` for `synapseos_app`, and the
+migration job and backups the owner's. Backups need the owner or a
+`BYPASSRLS` role: `pg_dump` refuses to dump a table whose policies would hide
+rows from it, rather than silently dumping part of it. CI runs the release
+image this way.
 
 ## Configuration
 
@@ -64,6 +90,11 @@ message naming it. The full list with explanations is
 
 Leave `ASSISTANT_HARNESS_ENABLED` unset — config validation refuses it in
 production. `ASSISTANT_ENABLED=false` removes the chat surface entirely.
+
+| Optional | Notes |
+|---|---|
+| `MALWARE_SCAN_URL` | `tcp://host:3310` of a clamd. Documents are scanned before any parser reads them; an infected file is rejected with the signature name and its object deleted. While the scanner cannot answer, documents wait in processing and then fail — never pass unscanned. clamd's default stream limit (25 MB) is below the 50 MB document limit: set `StreamMaxLength 51M`, as [`apps/api/deploy/clamd.conf`](../../apps/api/deploy/clamd.conf) does. **Set this before accepting files from outside the company.** |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | An OTLP/HTTP collector, e.g. `http://otel-collector:4318`. One trace follows a request through the outbox into the worker that handles it and its Groq/Jina calls. `OTEL_SERVICE_NAME` defaults to `synapseos-api`. |
 
 ## Workers
 

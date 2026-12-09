@@ -1112,19 +1112,21 @@ runtime buys nothing. Swap it in if the suite ever needs isolated fixtures.
 
 **Exit:** Upload a 50-page PDF → background extraction and summarization complete → summary visible in UI. Killing the worker mid-job and restarting resumes correctly without duplicate side effects.
 
-**API met; UI pending.** 77 integration tests, including a real MinIO round
+**Met.** 77 integration tests, including a real MinIO round
 trip through presigned upload and download. Idempotency is covered by test
 rather than by inspection: the outbox suite replays the crash window
 (published, died before marking) and asserts one job rather than two, and each
-stage no-ops when the document is not in its own status. The document list/
-detail/upload screens are the remaining piece, alongside the tasks UI pattern.
+stage no-ops when the document is not in its own status. The web client has
+the list, detail and upload screens.
 
-**Not built:** the optional AV scan hook. Noted rather than silently dropped —
-worth adding before this handles anything from outside the company.
+**AV scan hook: built later** (2026-12-10) — `MALWARE_SCAN_URL` points at a
+clamd; bytes are scanned before any parser, infected files are rejected and
+deleted, and no verdict never counts as clean. Off unless configured; switch
+it on before this handles anything from outside the company.
 
 ---
 
-### Phase 5 — Search ✅ SHIPPED (API)
+### Phase 5 — Search ✅ SHIPPED
 **Goal:** Unified hybrid search over tasks and documents.
 **Size:** L
 
@@ -1165,7 +1167,7 @@ question (0.38 at 0.25, 1.88 at 0.15). Default changed to 0.20.
 
 ---
 
-### Phase 6 — Meetings ✅ SHIPPED (API)
+### Phase 6 — Meetings ✅ SHIPPED
 **Goal:** The full audio → transcript → summary → action items → tasks flow.
 **Size:** XL — split into 6a (upload + transcription) and 6b (summary, action-item extraction, conversion to tasks).
 
@@ -1299,7 +1301,7 @@ internal harness only.
 
 ---
 
-### Phase 8 — Chatbot Orchestrator ✅ SHIPPED (API)
+### Phase 8 — Chatbot Orchestrator ✅ SHIPPED
 > **As built.** The orchestrator is an agent whose entire tool list is the four
 > `ask_*_agent` delegations; it imports no domain module (a dedicated lint rule,
 > proven by the architecture guard) and reaches specialists only through a
@@ -1384,7 +1386,7 @@ adds a chat surface **alongside** the existing UI.
 
 ---
 
-### Phase 9 — Dashboard & Recommendations ✅ SHIPPED (API)
+### Phase 9 — Dashboard & Recommendations ✅ SHIPPED
 > **As built.** A `dashboard_snapshots` read model, one row per user, rebuilt
 > by a projection worker from domain events. The outbox now fans one event out
 > to several queues (search and dashboard), and failures and action-item
@@ -1413,7 +1415,7 @@ adds a chat surface **alongside** the existing UI.
 
 ---
 
-### Phase 10 — Hardening & Release ✅ SHIPPED (with two items deferred)
+### Phase 10 — Hardening & Release ✅ SHIPPED
 > **As built.**
 > - Security review: [docs/security-review.md](docs/security-review.md) —
 >   OWASP pass, no high findings in first-party code; dependency advisories
@@ -1433,11 +1435,12 @@ adds a chat surface **alongside** the existing UI.
 >   [the five likeliest incidents](docs/runbooks/incidents.md);
 >   [user guide](docs/user-guide.md).
 >
-> **Deferred, with reasons in the security review:** Postgres row-level
-> security (needs per-transaction subject context the pooled Prisma client
-> does not set; owner predicates are enforced and tested in every
-> repository) and OpenTelemetry tracing (request ids already correlate a
-> request through the outbox and workers).
+> **Deferred at first, built after the Python port** (2026-12-10, see the
+> security review's last addendum): Postgres row-level security — forced
+> policies on every workspace table, each pooled connection stamped with the
+> authorized subject or as the system, the whole integration suite run as an
+> ordinary role — and OpenTelemetry tracing, with the trace context carried
+> across the outbox so a worker's spans join the request's trace.
 
 **Goal:** Production readiness.
 **Size:** M
@@ -1476,6 +1479,19 @@ operations served out of 54; the TypeScript backend was removed only once all
 | 7 | Assistant: four domain agents with strict tool inputs that cannot name another user, an orchestrator that can only delegate (enforced by an import contract), parallel delegation capped at 4 per step and 6 per message with a 30 s timeout, the guard's scope object passed unchanged to every agent, write tools that only propose (confirm/cancel, never twice), conversation history for the orchestrator only, SSE progress, a daily token limit, per-agent usage for admins, and a Groq chat-model adapter | ✅ 52/54 |
 | 8 | Dashboard: a per-user read model rebuilt from outbox events (bursts collapse into one rebuild by comparing the job's enqueue time with the last rebuild), overdue and due-this-week worked out at read time, recommendations recomputed only when the open-task fingerprint changes (bit-identical to the TypeScript one) and validated against the user's own tasks; p95 5 ms against the 300 ms budget | ✅ 54/54 |
 | 9 | Switch-over: a production image (non-root, ffmpeg, migrations and the first-Admin seed as release steps, JSON logs throughout); `openapi.json` generated from the Python app with bearer security derived from each route's guard; end-to-end checks against the running image in CI (onboarding, tasks, presigned upload, search, dashboard, isolation, session rotation); the web client driven in a real browser against the Python API; the TypeScript backend and its pnpm workspace removed, the Python app moved to `apps/api` | ✅ |
+
+### After the switch-over (2026-12-10)
+
+What remained once every operation was served, closed in the same codebase:
+
+| Item | What was built |
+|---|---|
+| Task reassignment (§1.3 invariant 1) | `POST /tasks/{id}/reassign`: HR only, from an employee's workspace via elevated access, to another active employee; the move, its `tasks.reassigned` event and a `TASK_REASSIGNED` audit entry in one transaction; both owners' dashboards rebuilt. Reassign control in the web client. |
+| Assistant usage screen | The admin view of `GET /assistant/usage` that had no screen: runs, failures, tokens and cache share per agent, delegations per turn. |
+| Live assistant evals | The TypeScript agent and orchestrator evals ported: 19 specialist checks, the 40-question routing set with its 90% gate, multi-domain and dependent-request turns. Run with `GROQ_API_KEY` and `-m eval`. |
+| Refresh retry window | A reload mid-refresh no longer signs the user out: a replay within 10 s, before any successor was used, re-issues instead of revoking (trade-off in the security review). |
+| Malware scan, RLS, tracing | The Phase 4 hook and the two Phase 10 deferrals (above). |
+| Load test and restore drill, re-run on Python | ~917 req/s, p95 25–41 ms, no errors (one process, development mode); with RLS in force ~844 req/s, p95 27–44 ms. Restore drill: 17 tables, rows identical. |
 
 ## Part 5 — Deferred Decisions & Risks
 
