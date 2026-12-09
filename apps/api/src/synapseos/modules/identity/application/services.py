@@ -102,6 +102,23 @@ class SessionIssuer:
         await self._sessions.rotate(current, successor)
         return await self._with_access_token(identity, successor, refresh_token, must_change_password)
 
+    async def retry(
+        self, identity: Identity, retired: Session, must_change_password: bool
+    ) -> IssuedSession | None:
+        """Re-issue a successor the client never received (the retry window).
+        None when the replay does not qualify."""
+        now = self._clock.now()
+        refresh_token = self._secrets.token()
+        replacement = retired.retry_successor(
+            id=new_id(),
+            refresh_token_hash=self._tokens.digest_refresh_token(refresh_token),
+            now=now,
+            expires_at=self._refresh_expiry(now),
+        )
+        if not await self._sessions.replace_unused_successors(retired, replacement, now):
+            return None
+        return await self._with_access_token(identity, replacement, refresh_token, must_change_password)
+
     async def _with_access_token(
         self, identity: Identity, session: Session, refresh_token: str, must_change_password: bool
     ) -> IssuedSession:

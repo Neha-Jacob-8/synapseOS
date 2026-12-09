@@ -385,15 +385,63 @@ async def test_rotates_the_refresh_token_and_rejects_the_one_it_replaced(h: Harn
     assert rotated is not None
     assert rotated != admin.refresh_token
 
-    # An honest client never replays, so this is evidence of a leak...
+    # The successor has been USED, so whoever presents the original now holds
+    # a copy: evidence of a leak, even inside the retry window...
+    second = await h.http.post(f"{API}/auth/refresh", cookie=rotated)
+    assert second.status_code == 200
+    latest = refresh_cookie_of(second)
     replay = await h.http.post(f"{API}/auth/refresh", cookie=admin.refresh_token)
     assert replay.status_code == 401
-    # ...and the successor dies with it, because the attacker may hold it.
-    successor = await h.http.post(f"{API}/auth/refresh", cookie=rotated)
-    assert successor.status_code == 401
+    # ...and every descendant dies with it, because the attacker may hold one.
+    assert (await h.http.post(f"{API}/auth/refresh", cookie=latest)).status_code == 401
+    me = await h.http.get(f"{API}/auth/me", token=second.json()["accessToken"])
+    assert me.status_code == 401
 
     reuse = await h.query("SELECT * FROM audit_entries WHERE action = 'SESSION_REUSE_DETECTED'")
     assert len(reuse) == 1
+
+
+async def test_a_refresh_whose_response_was_lost_can_be_retried_within_the_window(h: Harness) -> None:
+    """A reload mid-refresh, or two tabs at once: the client presents the
+    retired token again having never received its successor."""
+    admin = await login(h, ADMIN_EMAIL, ADMIN_PASSWORD)
+    lost = await h.http.post(f"{API}/auth/refresh", cookie=admin.refresh_token)
+    assert lost.status_code == 200
+    never_received = refresh_cookie_of(lost)
+
+    retried = await h.http.post(f"{API}/auth/refresh", cookie=admin.refresh_token)
+    assert retried.status_code == 200, retried.text
+    replacement = refresh_cookie_of(retried)
+    assert replacement not in (None, never_received, admin.refresh_token)
+    # Retrying again (a second reload) still works, and still leaves one live token.
+    again = await h.http.post(f"{API}/auth/refresh", cookie=admin.refresh_token)
+    assert again.status_code == 200
+    live = await h.query("SELECT 1 FROM sessions WHERE rotated_at IS NULL AND revoked_at IS NULL")
+    assert len(live) == 1
+
+    # The superseded successors were revoked, not treated as reuse: nothing ends
+    # the session and nothing is reported.
+    assert (await h.http.post(f"{API}/auth/refresh", cookie=never_received)).status_code == 401
+    assert (await h.http.post(f"{API}/auth/refresh", cookie=refresh_cookie_of(again))).status_code == 200
+    assert await h.query("SELECT 1 FROM audit_entries WHERE action = 'SESSION_REUSE_DETECTED'") == []
+
+
+async def test_a_replay_after_the_window_or_after_logout_is_never_retried(h: Harness) -> None:
+    admin = await login(h, ADMIN_EMAIL, ADMIN_PASSWORD)
+    rotated = await h.http.post(f"{API}/auth/refresh", cookie=admin.refresh_token)
+    assert rotated.status_code == 200
+    await h.query("UPDATE sessions SET rotated_at = rotated_at - interval '11 seconds'")
+    late = await h.http.post(f"{API}/auth/refresh", cookie=admin.refresh_token)
+    assert late.status_code == 401
+    assert (await h.http.post(f"{API}/auth/refresh", cookie=refresh_cookie_of(rotated))).status_code == 401
+    assert len(await h.query("SELECT 1 FROM audit_entries WHERE action = 'SESSION_REUSE_DETECTED'")) == 1
+
+    other = await login(h, ADMIN_EMAIL, ADMIN_PASSWORD)
+    refreshed = await h.http.post(f"{API}/auth/refresh", cookie=other.refresh_token)
+    logout = await h.http.post(f"{API}/auth/logout", token=refreshed.json()["accessToken"])
+    assert logout.status_code == 204
+    after_logout = await h.http.post(f"{API}/auth/refresh", cookie=other.refresh_token)
+    assert after_logout.status_code == 401
 
 
 async def test_a_failed_refresh_clears_the_cookie(h: Harness) -> None:

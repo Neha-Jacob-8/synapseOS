@@ -169,11 +169,15 @@ async def test_the_core_journey_end_to_end(client: httpx.AsyncClient) -> None:
     assert cookie, "login set no refresh cookie"
     refreshed = await client.post(f"{API}/auth/refresh", headers={"Cookie": f"{REFRESH_COOKIE}={cookie}"})
     assert refreshed.status_code == 200, refreshed.text
+    successor = refreshed.cookies.get(REFRESH_COOKIE)
+    assert successor, "refresh set no cookie"
+    used = await client.post(f"{API}/auth/refresh", headers={"Cookie": f"{REFRESH_COOKIE}={successor}"})
+    assert used.status_code == 200, used.text
     replayed = await client.post(f"{API}/auth/refresh", headers={"Cookie": f"{REFRESH_COOKIE}={cookie}"})
     assert replayed.status_code == 401
-    # A replayed refresh token means it was stolen: the whole session ends,
-    # including the access token the legitimate rotation just issued.
-    revoked = await client.get(f"{API}/auth/me", headers=bearer(refreshed.json()["accessToken"]))
+    # The original came back after its successor was used, so it was copied:
+    # the whole session ends, including the newest access token.
+    revoked = await client.get(f"{API}/auth/me", headers=bearer(used.json()["accessToken"]))
     assert revoked.status_code == 401
 
     other = (await login(client, employee_email, NEW_PASSWORD)).json()["accessToken"]

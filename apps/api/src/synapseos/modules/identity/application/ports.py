@@ -57,6 +57,13 @@ class SessionRepository(ABC):
         """Retire one token and store its successor atomically."""
 
     @abstractmethod
+    async def replace_unused_successors(self, retired: Session, replacement: Session, now: datetime) -> bool:
+        """The retry window's atomic step. Revokes every live session issued
+        since `retired` rotated and stores `replacement` — but only if none of
+        them was ever used and one is still live. False, writing nothing,
+        otherwise: then the replay is reuse."""
+
+    @abstractmethod
     async def revoke_family(self, family_id: str, now: datetime) -> None: ...
 
     @abstractmethod

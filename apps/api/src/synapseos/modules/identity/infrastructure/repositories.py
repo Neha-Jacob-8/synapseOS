@@ -214,6 +214,32 @@ class SqlSessionRepository(SessionRepository):
                 raise RuntimeError(f"Session {retired.id} was already rotated or revoked")
             await conn.execute(insert(sessions).values(**self._insert_values(successor)))
 
+    async def replace_unused_successors(self, retired: Session, replacement: Session, now: datetime) -> bool:
+        async with self._db.begin() as conn:
+            # Lock the family: two concurrent retries must not both see the
+            # same live successor and leave two live tokens behind.
+            family = (
+                await conn.execute(
+                    select(sessions.c.id, sessions.c.issued_at, sessions.c.rotated_at, sessions.c.revoked_at)
+                    .where(sessions.c.family_id == retired.family_id)
+                    .with_for_update()
+                )
+            ).all()
+            current = next((row for row in family if row.id == retired.id), None)
+            if current is None or current.revoked_at is not None or current.rotated_at is None:
+                return False
+            since = current.rotated_at
+            later = [row for row in family if row.issued_at >= since and row.id != retired.id]
+            # A successor that was itself rotated was used: someone holds it.
+            if any(row.rotated_at is not None for row in later):
+                return False
+            live = [row.id for row in later if row.revoked_at is None]
+            if not live:
+                return False  # logged out, or revoked for another reason
+            await conn.execute(update(sessions).where(sessions.c.id.in_(live)).values(revoked_at=now))
+            await conn.execute(insert(sessions).values(**self._insert_values(replacement)))
+            return True
+
     async def _revoke_where(self, now: datetime, *where: Any) -> None:
         async with self._db.begin() as conn:
             await conn.execute(

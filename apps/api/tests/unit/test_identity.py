@@ -197,6 +197,28 @@ def test_session_reports_reuse_ahead_of_revocation() -> None:
     assert successor.unusable_reason(now + timedelta(days=2)) == "EXPIRED"
 
 
+def test_a_rotated_session_may_be_retried_only_briefly_and_only_while_unrevoked() -> None:
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    session = Session.begin(
+        id="s1",
+        identity_id=EMPLOYEE,
+        refresh_token_hash="h",
+        family_id="f",
+        now=now,
+        expires_at=now + timedelta(days=1),
+    )
+    assert not session.may_retry(now)  # never rotated: nothing to retry
+    session.rotate(id="s2", refresh_token_hash="h2", now=now, expires_at=now + timedelta(days=1))
+    assert session.may_retry(now + timedelta(seconds=10))
+    assert not session.may_retry(now + timedelta(seconds=11))
+    replacement = session.retry_successor(
+        id="s3", refresh_token_hash="h3", now=now, expires_at=now + timedelta(days=1)
+    )
+    assert (replacement.family_id, replacement.unusable_reason(now)) == ("f", None)
+    session.revoke(now)
+    assert not session.may_retry(now)
+
+
 # ── Compatibility with the TypeScript implementation ───────────────────────
 
 

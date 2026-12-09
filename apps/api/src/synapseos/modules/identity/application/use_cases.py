@@ -34,7 +34,7 @@ from synapseos.modules.identity.application.ports import (
     TokenIssuer,
 )
 from synapseos.modules.identity.application.services import IssuedSession, RevocationService, SessionIssuer
-from synapseos.modules.identity.domain import Email, Identity, PasswordCredential, PasswordPolicy
+from synapseos.modules.identity.domain import Email, Identity, PasswordCredential, PasswordPolicy, Session
 
 logger = structlog.get_logger("identity")
 
@@ -109,6 +109,11 @@ class RefreshSession:
             raise rejected()
 
         reason = session.unusable_reason(now)
+        if reason == "REUSED" and session.may_retry(now):
+            retried = await self._retry(session)
+            if retried is not None:
+                logger.info("refresh_retried_within_window", family_id=session.family_id)
+                return retried
         if reason is not None:
             if reason == "REUSED":
                 # Two parties hold the same token. The attacker may hold any
@@ -135,11 +140,22 @@ class RefreshSession:
             await self._sessions.revoke_family(session.family_id, now)
             raise rejected()
 
-        credential = await self._credentials.find_by_identity_id(identity.id)
-        must_change = credential.must_change_password if credential else False
+        must_change = await self._must_change(identity)
         return AuthenticatedSession(
             identity, await self._issuer.rotate(identity, session, must_change), must_change
         )
+
+    async def _must_change(self, identity: Identity) -> bool:
+        credential = await self._credentials.find_by_identity_id(identity.id)
+        return credential.must_change_password if credential else False
+
+    async def _retry(self, retired: Session) -> AuthenticatedSession | None:
+        identity = await self._identities.find_by_id(retired.identity_id)
+        if identity is None or not identity.can_authenticate:
+            return None
+        must_change = await self._must_change(identity)
+        issued = await self._issuer.retry(identity, retired, must_change)
+        return None if issued is None else AuthenticatedSession(identity, issued, must_change)
 
 
 class LogOut:
