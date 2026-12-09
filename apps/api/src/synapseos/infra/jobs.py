@@ -29,6 +29,7 @@ from typing import Any, Final
 import structlog
 from redis.asyncio import Redis
 
+from synapseos.infra.tracing import job_span, mark_failed
 from synapseos.kernel import iso, utc_now
 
 PREFIX: Final = "synapseos:jobs"
@@ -230,13 +231,16 @@ class Worker:
         job = await self._queues.claim(self.queue)
         if job is None:
             return False
-        try:
-            await self._handler(job)
-        except Exception as error:
-            logger.warning("job_failed", queue=self.queue, job=job.name, job_id=job.id, exc_info=True)
-            await self._queues.fail(job, error)
-        else:
-            await self._queues.complete(job)
+        carried = job.data.get("traceContext")
+        with job_span(self.queue, job.name, job.id, carried if isinstance(carried, dict) else None) as span:
+            try:
+                await self._handler(job)
+            except Exception as error:
+                mark_failed(span, error)
+                logger.warning("job_failed", queue=self.queue, job=job.name, job_id=job.id, exc_info=True)
+                await self._queues.fail(job, error)
+            else:
+                await self._queues.complete(job)
         return True
 
     async def run_until_idle(self, limit: int = 100) -> int:

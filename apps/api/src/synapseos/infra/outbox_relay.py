@@ -95,6 +95,8 @@ class OutboxRelay:
                                 "aggregateId": str(event.aggregate_id),
                                 "correlationId": event.correlation_id,
                                 "payload": event.payload,
+                                # Only when traced: untraced jobs keep the TypeScript shape.
+                                **({"traceContext": event.trace_context} if event.trace_context else {}),
                             },
                             job_id=f"outbox-{event.id}",
                         )

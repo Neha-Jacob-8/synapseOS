@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from synapseos.infra.request_context import current_request_id
 from synapseos.infra.schema import outbox_events
+from synapseos.infra.tracing import current_trace_context
 from synapseos.kernel import DomainEvent, utc_now
 
 
@@ -38,6 +39,7 @@ async def write_outbox(
             aggregate_id=aggregate_id,
             payload=payload,
             correlation_id=correlation_id(),
+            trace_context=current_trace_context(),
             occurred_at=occurred_at or utc_now(),
         )
     )

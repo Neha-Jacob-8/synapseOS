@@ -98,6 +98,8 @@ outbox_events = Table(
     Column("aggregate_id", _uuid(), nullable=False),
     Column("payload", JSONB, nullable=False),
     Column("correlation_id", String(64)),
+    # W3C trace context of the request that wrote the event (tracing on only).
+    Column("trace_context", JSONB),
     Column("published_at", _ts()),
     Column("attempts", Integer, nullable=False, server_default="0"),
     Column("last_error", Text),

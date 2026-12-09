@@ -77,3 +77,15 @@ def test_the_bootstrap_admin_email_is_checked_for_format_only() -> None:
         assert email == settings.BOOTSTRAP_ADMIN_EMAIL
     with pytest.raises(ConfigurationError, match="BOOTSTRAP_ADMIN_EMAIL"):
         make_settings(BOOTSTRAP_ADMIN_EMAIL="not-an-email", BOOTSTRAP_ADMIN_PASSWORD="x" * 12)
+
+
+def test_tracing_is_off_unless_an_otlp_endpoint_is_named() -> None:
+    assert make_settings().OTEL_EXPORTER_OTLP_ENDPOINT is None
+    assert make_settings(OTEL_EXPORTER_OTLP_ENDPOINT="").OTEL_EXPORTER_OTLP_ENDPOINT is None
+    on = make_settings(OTEL_EXPORTER_OTLP_ENDPOINT="http://collector:4318")
+    assert (on.OTEL_EXPORTER_OTLP_ENDPOINT, on.OTEL_SERVICE_NAME) == (
+        "http://collector:4318",
+        "synapseos-api",
+    )
+    with pytest.raises(ConfigurationError, match="OTEL_EXPORTER_OTLP_ENDPOINT"):
+        make_settings(OTEL_EXPORTER_OTLP_ENDPOINT="collector:4318")

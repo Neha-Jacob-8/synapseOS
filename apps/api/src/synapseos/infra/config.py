@@ -27,6 +27,7 @@ _OPTIONAL_STRINGS = (
     "GROQ_API_KEY",
     "JINA_API_KEY",
     "MALWARE_SCAN_URL",
+    "OTEL_EXPORTER_OTLP_ENDPOINT",
 )
 _BOOLEANS = (
     "STORAGE_FORCE_PATH_STYLE",
@@ -90,6 +91,10 @@ class Settings(BaseSettings):
     ASSISTANT_DAILY_TOKEN_LIMIT: int = Field(default=500_000, ge=1_000)
     ASSISTANT_HARNESS_ENABLED: bool = False
     RATE_LIMIT_ENABLED: bool = True
+
+    # Tracing (OTLP over HTTP), e.g. http://otel-collector:4318. Unset: off.
+    OTEL_EXPORTER_OTLP_ENDPOINT: str | None = Field(default=None, pattern=r"^https?://")
+    OTEL_SERVICE_NAME: str = Field(default="synapseos-api", min_length=1)
 
     # ── Parsing that matches the TypeScript schema ─────────────────────────
     @field_validator(*_OPTIONAL_STRINGS, mode="before")

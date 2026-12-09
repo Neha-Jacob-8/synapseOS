@@ -20,6 +20,7 @@ from synapseos.infra.http.middleware import HttpSurfaceMiddleware
 from synapseos.infra.http.openapi import install_openapi
 from synapseos.infra.http.problems import install_problem_handlers
 from synapseos.infra.logging import configure_logging
+from synapseos.infra.tracing import install_tracing
 from synapseos.modules.assistant.interface.router import router as assistant_router
 from synapseos.modules.audit.interface.router import router as audit_router
 from synapseos.modules.dashboard.interface.router import router as dashboard_router
@@ -56,6 +57,7 @@ def create_app(settings: Settings, *, container: Container | None = None) -> Fas
         dependencies=[Depends(enforce_route_policy)],
     )
     app.state.container = built
+    install_tracing(settings, app, built.engine)
 
     install_problem_handlers(app, expose_internal_errors=not settings.is_production)
 
