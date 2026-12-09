@@ -18,6 +18,7 @@ import Assistant from './routes/Assistant';
 import Accounts from './routes/Accounts';
 import Search from './routes/Search';
 import Audit from './routes/Audit';
+import AssistantUsage from './routes/AssistantUsage';
 import Profile from './routes/Profile';
 
 const queryClient = new QueryClient({
@@ -61,6 +62,12 @@ export default function App() {
                 <Route path="audit" element={
                   <RequireCapability capability="audit_log:read">
                     <Audit />
+                  </RequireCapability>
+                } />
+
+                <Route path="assistant-usage" element={
+                  <RequireCapability capability="org_settings:manage">
+                    <AssistantUsage />
                   </RequireCapability>
                 } />
               </Route>

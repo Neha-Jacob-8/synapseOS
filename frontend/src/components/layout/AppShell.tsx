@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import { useAuth, useCapability } from '../../auth/AuthProvider';
-import { Home, CheckSquare, FileText, Search, Users, Shield, LogOut, Menu, X, Mic, Bot, Eye } from 'lucide-react';
+import { Home, CheckSquare, FileText, Search, Users, Shield, LogOut, Menu, X, Mic, Bot, Eye, Gauge } from 'lucide-react';
 import { useWorkspace } from '../../workspace/useWorkspace';
 import { cn } from '../../lib/cn';
 import { CommandPalette } from './CommandPalette';
@@ -16,6 +16,7 @@ export function AppShell() {
   const canManageHR = useCapability('hr_account:manage');
   const canManageEmployee = useCapability('employee_account:manage');
   const canReadAudit = useCapability('audit_log:read');
+  const canSeeUsage = useCapability('org_settings:manage');
   const showAccounts = canManageHR || canManageEmployee;
 
   const navigation = [
@@ -32,6 +33,9 @@ export function AppShell() {
   }
   if (canReadAudit) {
     navigation.push({ name: 'Audit Log', href: '/audit', icon: Shield });
+  }
+  if (canSeeUsage) {
+    navigation.push({ name: 'Assistant Usage', href: '/assistant-usage', icon: Gauge });
   }
 
   const handleLogout = () => {
@@ -66,7 +70,8 @@ export function AppShell() {
         <div className="flex flex-col flex-grow overflow-y-auto pt-4 pb-4">
           <nav className="flex-1 px-2 space-y-1">
             {navigation.map((item) => {
-              const isActive = location.pathname.startsWith(item.href);
+              // Segment match: /assistant must not light up on /assistant-usage.
+              const isActive = location.pathname === item.href || location.pathname.startsWith(`${item.href}/`);
               return (
                 <Link
                   key={item.name}

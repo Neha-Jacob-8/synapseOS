@@ -1,5 +1,5 @@
 import { apiClient } from '../client';
-import { TranscriptSegmentResponse, AcceptActionItemDto, ActionItemResponse, ChatTurnResponse, ConversationDetailResponse, ConversationResponse, DashboardResponse, MeetingPageResponse, MeetingResponse, MeetingUploadTicketResponse, PendingActionResponse, RecommendationsResponse, TranscriptResponse, LogInDto, SessionResponse, LogOutDto, ChangePasswordDto, ActorResponse, AuditEntryResponse, CreateAccountDto, TemporaryCredentialResponse, AccountResponse, CreateTaskDto, TaskResponse, TaskPageResponse, TaskSummaryResponse, UpdateTaskDto, ChangeTaskStatusDto, RequestUploadDto, UploadTicketResponse, DocumentResponse, DocumentPageResponse, DownloadUrlResponse, SearchResponse } from '../types';
+import { TranscriptSegmentResponse, AcceptActionItemDto, ActionItemResponse, ChatTurnResponse, ConversationDetailResponse, ConversationResponse, DashboardResponse, MeetingPageResponse, MeetingResponse, MeetingUploadTicketResponse, PendingActionResponse, RecommendationsResponse, TranscriptResponse, LogInDto, SessionResponse, LogOutDto, ChangePasswordDto, ActorResponse, AuditEntryResponse, CreateAccountDto, TemporaryCredentialResponse, AccountResponse, CreateTaskDto, TaskResponse, TaskPageResponse, TaskSummaryResponse, UpdateTaskDto, ChangeTaskStatusDto, RequestUploadDto, UploadTicketResponse, DocumentResponse, DocumentPageResponse, DownloadUrlResponse, SearchResponse, AssistantUsageResponse } from '../types';
 
 // AUTH
 export const auth = {
@@ -95,6 +95,9 @@ export const assistant = {
     apiClient.post<PendingActionResponse>(`/api/v1/assistant/pending-actions/${actionId}/confirm`).then(res => res.data),
   cancel: (actionId: string) =>
     apiClient.post<PendingActionResponse>(`/api/v1/assistant/pending-actions/${actionId}/cancel`).then(res => res.data),
+  /** Admin only (org_settings:manage). */
+  usage: (days: number) =>
+    apiClient.get<AssistantUsageResponse>('/api/v1/assistant/usage', { params: { days } }).then(res => res.data),
 };
 
 // DASHBOARD (Phase 9)

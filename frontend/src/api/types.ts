@@ -68,6 +68,23 @@ export interface TemporaryCredentialResponse {
   expiresAt: string;
 }
 
+export interface AgentUsageResponse {
+  agent: string;
+  runs: number;
+  failures: number;
+  promptTokens: number;
+  completionTokens: number;
+  cachedTokens: number;
+  averageDurationMs: number;
+}
+
+export interface AssistantUsageResponse {
+  days: number;
+  turns: number;
+  averageDelegationsPerTurn: number;
+  agents: AgentUsageResponse[];
+}
+
 export interface AccountResponse {
   id: string;
   email: string;
