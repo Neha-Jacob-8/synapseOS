@@ -61,6 +61,7 @@ audit_action = _enum(
     "CREDENTIAL_RESET",
     "PASSWORD_CHANGED",
     "SESSION_REUSE_DETECTED",
+    "TASK_REASSIGNED",
 )
 task_status = _enum("task_status", "TODO", "IN_PROGRESS", "DONE", "CANCELLED")
 task_priority = _enum("task_priority", "LOW", "MEDIUM", "HIGH", "URGENT")

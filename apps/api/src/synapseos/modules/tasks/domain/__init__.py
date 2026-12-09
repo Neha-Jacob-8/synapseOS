@@ -6,6 +6,7 @@ from synapseos.modules.tasks.domain.task import (
     TaskCompleted,
     TaskCreated,
     TaskPriority,
+    TaskReassigned,
     TaskStatus,
 )
 
@@ -17,5 +18,6 @@ __all__ = [
     "TaskCompleted",
     "TaskCreated",
     "TaskPriority",
+    "TaskReassigned",
     "TaskStatus",
 ]

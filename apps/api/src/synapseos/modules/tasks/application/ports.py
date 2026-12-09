@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from synapseos.kernel import TaskId, WorkspaceScope
+from synapseos.kernel import AuditRecord, TaskId, WorkspaceScope
 from synapseos.modules.tasks.domain import Task, TaskPriority, TaskStatus
 
 TaskSortField = Literal["dueAt", "priority", "createdAt", "updatedAt", "title"]
@@ -50,6 +50,12 @@ class TaskRepository(ABC):
     @abstractmethod
     async def save(self, scope: WorkspaceScope, task: Task) -> None:
         """Writes the task and its pending events in one transaction."""
+
+    @abstractmethod
+    async def reassign(self, scope: WorkspaceScope, task: Task, audit: AuditRecord) -> bool:
+        """Moves the task out of the scope's workspace to `task.owner_id`, with
+        its events and the audit entry, in one transaction. False when the task
+        is no longer in the scope's workspace (a concurrent reassign or delete)."""
 
     @abstractmethod
     async def delete(self, scope: WorkspaceScope, id: TaskId) -> bool: ...

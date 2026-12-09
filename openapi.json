@@ -1330,6 +1330,114 @@
         ]
       }
     },
+    "/api/v1/tasks/{taskId}/reassign": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Move a task to another employee",
+        "description": "HR only, from the workspace of the employee named by `subjectUserId` (elevated access, audited) to another active employee. The move and a `TASK_REASSIGNED` audit entry commit together. The returned task is no longer in the source workspace. A task accepted from a meeting action item keeps its link to the item.",
+        "operationId": "Tasks_reassign",
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Taskid"
+            }
+          },
+          {
+            "name": "subjectUserId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Whose workspace to read. Defaults to the caller. Only HR may name another user, only for an active employee, and every such read is audited.",
+              "format": "uuid",
+              "title": "Subjectuserid"
+            },
+            "description": "Whose workspace to read. Defaults to the caller. Only HR may name another user, only for an active employee, and every such read is audited."
+          },
+          {
+            "name": "justification",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 1000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Reason for elevated access, stored on the audit entry. Ignored for your own workspace.",
+              "title": "Justification"
+            },
+            "description": "Reason for elevated access, stored on the audit entry. Ignored for your own workspace."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReassignTaskDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not HR, or not acting through elevated access."
+          },
+          "404": {
+            "description": "No such task in the source workspace."
+          },
+          "409": {
+            "description": "The task already belongs to the assignee."
+          },
+          "400": {
+            "description": "The assignee is not an active employee."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ]
+      }
+    },
     "/api/v1/documents/upload-url": {
       "post": {
         "tags": [
@@ -4924,7 +5032,8 @@
               "ACCOUNT_DEACTIVATED",
               "CREDENTIAL_RESET",
               "PASSWORD_CHANGED",
-              "SESSION_REUSE_DETECTED"
+              "SESSION_REUSE_DETECTED",
+              "TASK_REASSIGNED"
             ],
             "title": "Action"
           },
@@ -5993,6 +6102,22 @@
           "meetings"
         ],
         "title": "PipelineCountsResponse"
+      },
+      "ReassignTaskDto": {
+        "properties": {
+          "assigneeId": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Assigneeid",
+            "description": "The active employee who will own the task."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "assigneeId"
+        ],
+        "title": "ReassignTaskDto"
       },
       "RecentDocumentResponse": {
         "properties": {

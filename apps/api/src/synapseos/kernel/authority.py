@@ -26,6 +26,10 @@ Capability = Literal[
     "account_credential:reset",
     # The workspace-access axis. Every grant is audited (WorkspaceScope.authorize).
     "employee_workspace:read",
+    # Moving a task out of one employee's workspace into another's. Writes to
+    # two workspaces, so it needs workspace access to the source as well
+    # (the route asks for both) and is audited.
+    "employee_task:reassign",
     "audit_log:read",
 ]
 
@@ -38,7 +42,12 @@ def is_role(value: object) -> bool:
 # `employee_workspace:read`. That absence is the privacy property.
 _ROLE_CAPABILITIES: Final[dict[Role, tuple[Capability, ...]]] = {
     "ADMIN": ("hr_account:manage", "account_credential:reset", "org_settings:manage", "audit_log:read"),
-    "HR": ("employee_account:manage", "account_credential:reset", "employee_workspace:read"),
+    "HR": (
+        "employee_account:manage",
+        "account_credential:reset",
+        "employee_workspace:read",
+        "employee_task:reassign",
+    ),
     "EMPLOYEE": (),
 }
 

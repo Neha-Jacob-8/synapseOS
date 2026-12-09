@@ -34,6 +34,7 @@ ROUTES: Final[dict[str, tuple[str, ...]]] = {
     "tasks.changed": (SEARCH_INDEXING, DASHBOARD_PROJECTION),
     "tasks.completed": (SEARCH_INDEXING, DASHBOARD_PROJECTION),
     "tasks.deleted": (SEARCH_INDEXING, DASHBOARD_PROJECTION),
+    "tasks.reassigned": (SEARCH_INDEXING, DASHBOARD_PROJECTION),
     "documents.indexable": (SEARCH_INDEXING, DASHBOARD_PROJECTION),
     "documents.deleted": (SEARCH_INDEXING, DASHBOARD_PROJECTION),
     "meetings.indexable": (SEARCH_INDEXING, DASHBOARD_PROJECTION),

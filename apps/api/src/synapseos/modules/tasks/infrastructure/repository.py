@@ -5,15 +5,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, delete, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from synapseos.infra.db import is_unique_violation
-from synapseos.infra.outbox import write_events, write_outbox
-from synapseos.infra.schema import tasks
-from synapseos.kernel import ConflictError, TaskId, UserId, WorkspaceScope, utc_now
+from synapseos.infra.outbox import correlation_id, write_events, write_outbox
+from synapseos.infra.schema import audit_entries, tasks
+from synapseos.kernel import AuditRecord, ConflictError, TaskId, UserId, WorkspaceScope, utc_now
 from synapseos.modules.tasks.application.ports import TaskPage, TaskQuery, TaskRepository
 from synapseos.modules.tasks.domain import TASK_STATUSES, Task, TaskStatus
 
@@ -137,6 +137,30 @@ class SqlTaskRepository(TaskRepository):
                     "A task was already created from this action item", "tasks.action_item_already_linked"
                 ) from None
             raise
+
+    async def reassign(self, scope: WorkspaceScope, task: Task, audit: AuditRecord) -> bool:
+        async with self._db.begin() as conn:
+            # Still in the source workspace? A concurrent reassign or delete
+            # leaves zero rows, and nothing below is written.
+            result = await conn.execute(
+                update(tasks)
+                .where(tasks.c.id == task.id, self._owned(scope))
+                .values(owner_id=task.owner_id, updated_at=task.updated_at)
+            )
+            if result.rowcount == 0:
+                return False
+            await write_events(conn, aggregate_type="Task", aggregate_id=task.id, events=task.pull_events())
+            # Same transaction: a reassignment without its audit entry cannot exist.
+            await conn.execute(
+                insert(audit_entries).values(
+                    action=audit.action,
+                    actor_user_id=audit.actor_user_id,
+                    subject_user_id=audit.subject_user_id,
+                    metadata=audit.metadata,
+                    correlation_id=correlation_id(),
+                )
+            )
+            return True
 
     async def delete(self, scope: WorkspaceScope, id: TaskId) -> bool:
         async with self._db.begin() as conn:

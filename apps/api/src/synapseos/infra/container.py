@@ -78,7 +78,10 @@ class Container:
         # One connection pool for every Groq caller; None when no key is set.
         groq = GroqClient(settings.GROQ_API_KEY) if settings.GROQ_API_KEY else None
         audio_storage = S3AudioStorage(s3, settings.STORAGE_BUCKET_AUDIO)
-        tasks = build_tasks(engine, clock)
+        identity = build_identity(
+            settings=settings, db=engine, redis=redis, clock=clock, audit=audit.trail, policy=policy
+        )
+        tasks = build_tasks(engine, clock, identity.subject_directory)
         documents = build_documents(settings=settings, db=engine, storage=storage, queues=queues, clock=clock)
         search = build_search(
             db=engine, queues=queues, embeddings=embeddings, min_similarity=settings.SEARCH_MIN_SIMILARITY
@@ -105,9 +108,7 @@ class Container:
             relay=OutboxRelay(engine, queues),
             embeddings=embeddings,
             audit=audit,
-            identity=build_identity(
-                settings=settings, db=engine, redis=redis, clock=clock, audit=audit.trail, policy=policy
-            ),
+            identity=identity,
             tasks=tasks,
             documents=documents,
             search=search,

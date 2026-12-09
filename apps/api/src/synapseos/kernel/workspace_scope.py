@@ -26,6 +26,7 @@ AuditableAction = Literal[
     "CREDENTIAL_RESET",
     "PASSWORD_CHANGED",
     "SESSION_REUSE_DETECTED",
+    "TASK_REASSIGNED",
 ]
 
 

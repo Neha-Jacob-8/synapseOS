@@ -73,3 +73,25 @@ def test_overdue_means_open_and_past_due() -> None:
 def test_title_rules(title: str) -> None:
     with pytest.raises(ValidationError):
         new_task(title=title)
+
+
+def test_reassignment_is_the_one_way_the_owner_changes_and_names_both_owners() -> None:
+    task = new_task(title="t")
+    task.pull_events()
+    hr = UserId("00000000-0000-4000-8000-0000000000f0")
+    other = UserId("00000000-0000-4000-8000-000000000002")
+    later = NOW + timedelta(hours=1)
+    assert task.reassign(other, by=hr, now=later) == OWNER
+    assert (task.owner_id, task.updated_at) == (other, later)
+    [event] = task.pull_events()
+    assert event.payload() == {
+        "eventName": "tasks.reassigned",
+        "correlationId": None,
+        "occurredAt": "2026-03-01T10:00:00.000Z",
+        "taskId": task.id,
+        "ownerId": other,
+        "previousOwnerId": OWNER,
+        "reassignedBy": hr,
+    }
+    with pytest.raises(ConflictError):
+        task.reassign(other, by=hr, now=later)

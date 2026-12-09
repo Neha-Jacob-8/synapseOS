@@ -30,3 +30,7 @@ class DashboardProjectionHandler:
             None if job.enqueued_at_ms is None else datetime.fromtimestamp(job.enqueued_at_ms / 1000, UTC)
         )
         await self._refresh(owner_id, not_before)
+        # A reassignment changes two dashboards: the task left one and joined the other.
+        previous = payload.get("previousOwnerId") if isinstance(payload, dict) else None
+        if isinstance(previous, str) and previous != owner_id:
+            await self._refresh(previous, not_before)

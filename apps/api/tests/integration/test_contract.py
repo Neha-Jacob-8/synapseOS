@@ -64,7 +64,7 @@ async def test_serves_every_route_it_advertises(harness: Harness) -> None:
 async def test_rejects_anonymous_calls_to_every_operation_the_spec_marks_as_secured(harness: Harness) -> None:
     leaks: list[str] = []
     secured = [(method, path) for method, path, operation in operations() if operation.get("security")]
-    assert len(secured) == 50
+    assert len(secured) == 51
     for method, path in secured:
         response = await harness.http.request(method, concrete(path))
         if response.status_code != 401:

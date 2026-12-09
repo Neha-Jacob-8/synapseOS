@@ -9,7 +9,7 @@ from pydantic import Field, StringConstraints
 
 from synapseos.infra.http.auth import CurrentScope, container_of, route_policy
 from synapseos.infra.http.validation import IsoTimestamp, RequestBody, ResponseBody, parse_timestamp
-from synapseos.kernel import TaskId, ValidationError, is_uuid, iso, utc_now
+from synapseos.kernel import TaskId, UserId, ValidationError, is_uuid, iso, utc_now
 from synapseos.modules.tasks.application.ports import TaskFilter, TaskQuery, TaskSortField
 from synapseos.modules.tasks.application.use_cases import TaskUseCases
 from synapseos.modules.tasks.domain import Task, TaskPriority, TaskStatus
@@ -44,6 +44,12 @@ class ChangeTaskStatusDto(RequestBody):
             "Legal transitions: TODO ↔ IN_PROGRESS, either to DONE or CANCELLED, DONE back to "
             "TODO/IN_PROGRESS, CANCELLED back to TODO. Anything else returns 409."
         )
+    )
+
+
+class ReassignTaskDto(RequestBody):
+    assigneeId: str = Field(
+        description="The active employee who will own the task.", json_schema_extra={"format": "uuid"}
     )
 
 
@@ -236,6 +242,31 @@ async def set_status(
     request: Request, scope: CurrentScope, taskId: str, body: ChangeTaskStatusDto
 ) -> TaskResponse:
     return task_response(await _tasks(request).change_status(scope, _task_id(taskId), body.status))
+
+
+@router.post(
+    "/{taskId}/reassign",
+    operation_id="Tasks_reassign",
+    summary="Move a task to another employee",
+    description=(
+        "HR only, from the workspace of the employee named by `subjectUserId` (elevated access, audited) "
+        "to another active employee. The move and a `TASK_REASSIGNED` audit entry commit together. The "
+        "returned task is no longer in the source workspace. A task accepted from a meeting action item "
+        "keeps its link to the item."
+    ),
+    responses={
+        403: {"description": "Not HR, or not acting through elevated access."},
+        404: {"description": "No such task in the source workspace."},
+        409: {"description": "The task already belongs to the assignee."},
+        400: {"description": "The assignee is not an active employee."},
+    },
+)
+@route_policy(workspace_scope=True, capability="employee_task:reassign")
+async def reassign(request: Request, scope: CurrentScope, taskId: str, body: ReassignTaskDto) -> TaskResponse:
+    if not is_uuid(body.assigneeId):
+        raise ValidationError("assigneeId must be a UUID", "request.invalid_assignee_id")
+    task = await _tasks(request).reassign(scope, _task_id(taskId), UserId(body.assigneeId))
+    return task_response(task)
 
 
 @router.delete(

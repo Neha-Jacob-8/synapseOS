@@ -26,6 +26,7 @@ class AuditEntryResponse(ResponseBody):
         "CREDENTIAL_RESET",
         "PASSWORD_CHANGED",
         "SESSION_REUSE_DETECTED",
+        "TASK_REASSIGNED",
     ]
     actorUserId: str = Field(json_schema_extra={"format": "uuid"})
     actorDisplayName: str

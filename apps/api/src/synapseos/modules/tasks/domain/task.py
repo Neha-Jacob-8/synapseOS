@@ -40,6 +40,18 @@ class TaskChanged(DomainEvent):
 
 
 @dataclass(frozen=True, kw_only=True)
+class TaskReassigned(DomainEvent):
+    """Both owners' read models change: consumers refresh `ownerId` AND
+    `previousOwnerId`."""
+
+    event_name: ClassVar[str] = "tasks.reassigned"
+    task_id: TaskId
+    owner_id: UserId
+    previous_owner_id: UserId
+    reassigned_by: UserId
+
+
+@dataclass(frozen=True, kw_only=True)
 class TaskCompleted(DomainEvent):
     event_name: ClassVar[str] = "tasks.completed"
     task_id: TaskId
@@ -196,6 +208,26 @@ class Task(AggregateRoot):
         else:
             self._completed_at = None
         self._touch(now)
+
+    def reassign(self, new_owner_id: UserId, *, by: UserId, now: datetime) -> UserId:
+        """The ONE way `owner_id` changes after creation (§1.3 invariant 1).
+        Who may call it, and who may receive the task, is the use case's
+        business; the aggregate only refuses a no-op. Returns the previous owner."""
+        if new_owner_id == self.owner_id:
+            raise ConflictError("The task already belongs to that person", "tasks.already_owned")
+        previous = self.owner_id
+        self.owner_id = new_owner_id
+        self._updated_at = now
+        self._record(
+            TaskReassigned(
+                task_id=self.id,
+                owner_id=new_owner_id,
+                previous_owner_id=previous,
+                reassigned_by=by,
+                occurred_at=now,
+            )
+        )
+        return previous
 
     def _touch(self, now: datetime) -> None:
         self._updated_at = now

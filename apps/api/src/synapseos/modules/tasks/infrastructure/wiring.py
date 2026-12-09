@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from synapseos.kernel import Clock
+from synapseos.kernel import Clock, SubjectDirectory
 from synapseos.modules.tasks.application.ports import TaskRepository
 from synapseos.modules.tasks.application.use_cases import TaskUseCases
 from synapseos.modules.tasks.infrastructure.repository import SqlTaskRepository
@@ -16,6 +16,6 @@ class TaskServices:
     repository: TaskRepository
 
 
-def build_tasks(db: AsyncEngine, clock: Clock) -> TaskServices:
+def build_tasks(db: AsyncEngine, clock: Clock, directory: SubjectDirectory) -> TaskServices:
     repository = SqlTaskRepository(db)
-    return TaskServices(use_cases=TaskUseCases(repository, clock), repository=repository)
+    return TaskServices(use_cases=TaskUseCases(repository, clock, directory), repository=repository)

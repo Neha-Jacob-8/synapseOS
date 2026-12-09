@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { tasks } from '../api/endpoints';
+import { accounts, tasks } from '../api/endpoints';
+import type { AppError } from '../api/client';
+import { useCapability } from '../auth/AuthProvider';
+import { useWorkspace } from '../workspace/useWorkspace';
 import { TaskResponse, TaskStatus, TaskPriority } from '../api/types';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
@@ -18,6 +21,11 @@ export default function Tasks() {
   // Modals state
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<TaskResponse | null>(null);
+  const [reassigning, setReassigning] = useState<TaskResponse | null>(null);
+  // Only HR, and only from inside an employee's workspace: the API refuses
+  // anything else, so the control is not offered.
+  const { elevated } = useWorkspace();
+  const canReassign = useCapability('employee_task:reassign') && elevated !== null;
 
   const { data, isLoading } = useQuery({
     queryKey: ['tasks', 'list', debouncedSearch, statusFilter],
@@ -151,6 +159,14 @@ export default function Tasks() {
                   </div>
                 </div>
                 <div className="flex space-x-2 shrink-0">
+                  {canReassign && (
+                    <button
+                      onClick={() => setReassigning(task)}
+                      className="text-text-muted hover:text-text-base px-2 py-1 text-sm font-medium"
+                    >
+                      Reassign
+                    </button>
+                  )}
                   <button 
                     onClick={() => setEditingTask(task)}
                     className="text-text-muted hover:text-text-base px-2 py-1 text-sm font-medium"
@@ -179,6 +195,14 @@ export default function Tasks() {
         <TaskModal 
           task={editingTask} 
           onClose={() => { setIsCreateOpen(false); setEditingTask(null); }} 
+        />
+      )}
+      {reassigning && elevated && (
+        <ReassignModal
+          task={reassigning}
+          fromUserId={elevated.subjectUserId}
+          fromName={elevated.subjectName}
+          onClose={() => setReassigning(null)}
         />
       )}
     </div>
@@ -254,6 +278,73 @@ function TaskModal({ task, onClose }: { task: TaskResponse | null, onClose: () =
             </Button>
           </div>
         </form>
+      </div>
+    </div>
+  );
+}
+
+function ReassignModal({
+  task,
+  fromUserId,
+  fromName,
+  onClose,
+}: {
+  task: TaskResponse;
+  fromUserId: string;
+  fromName: string;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [assigneeId, setAssigneeId] = useState('');
+  const { data: people, isLoading } = useQuery({ queryKey: ['accounts'], queryFn: accounts.list });
+  const candidates = (people ?? []).filter(
+    (person) => person.role === 'EMPLOYEE' && person.status === 'ACTIVE' && person.id !== fromUserId,
+  );
+
+  const reassign = useMutation({
+    mutationFn: () => tasks.reassign(task.id, assigneeId),
+    onSuccess: () => {
+      // The task has left this workspace.
+      queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      onClose();
+    },
+  });
+
+  const problem = reassign.error ? (reassign.error as AppError).detail ?? reassign.error.message : null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+      <div className="bg-bg-surface w-full max-w-md rounded-xl shadow-xl border border-border-subtle p-6">
+        <h2 className="text-xl font-bold mb-1">Reassign task</h2>
+        <p className="text-sm text-text-muted mb-4">
+          Move “{task.title}” out of {fromName}’s workspace. The move is recorded in the audit log.
+        </p>
+        <label className="block text-sm font-medium mb-1" htmlFor="assignee">New owner</label>
+        <select
+          id="assignee"
+          value={assigneeId}
+          onChange={(e) => setAssigneeId(e.target.value)}
+          disabled={isLoading}
+          className="w-full rounded-md border border-border-subtle bg-bg-surface px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent"
+        >
+          <option value="">{isLoading ? 'Loading…' : 'Choose an employee'}</option>
+          {candidates.map((person) => (
+            <option key={person.id} value={person.id}>
+              {person.displayName} ({person.email})
+            </option>
+          ))}
+        </select>
+        {!isLoading && candidates.length === 0 && (
+          <p className="mt-2 text-sm text-text-muted">There is no other active employee to give it to.</p>
+        )}
+        {problem && <p className="mt-2 text-sm text-status-destructive">{problem}</p>}
+        <div className="flex justify-end space-x-2 pt-6">
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button onClick={() => reassign.mutate()} disabled={!assigneeId || reassign.isPending}>
+            {reassign.isPending ? 'Moving…' : 'Reassign'}
+          </Button>
+        </div>
       </div>
     </div>
   );

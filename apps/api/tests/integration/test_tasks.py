@@ -224,6 +224,110 @@ async def test_hr_creates_into_the_subjects_workspace_not_its_own(harness: Harne
     assert await titles(harness, cast.employee) == ["Filed on their behalf"]
 
 
+# ── reassignment ────────────────────────────────────────────────────────────
+
+
+async def reassign(
+    h: Harness, who: Account, task_id: str, assignee: str, subject: str | None = None
+) -> httpx.Response:
+    params = {"subjectUserId": subject, "justification": "Handover"} if subject else None
+    return await h.http.post(
+        f"{API}/tasks/{task_id}/reassign", token=who.token, json={"assigneeId": assignee}, params=params
+    )
+
+
+async def test_hr_moves_a_task_between_employees_with_its_audit_entry_and_both_read_models(
+    harness: Harness, cast: Org
+) -> None:
+    task_id = (await create(harness, cast.employee, {"title": "Hand over the vendor review"})).json()["id"]
+    # Both dashboards exist before the move, so the test proves each is rebuilt.
+    for who in (cast.employee, cast.colleague):
+        assert (await harness.http.get(f"{API}/dashboard", token=who.token)).status_code == 200
+    await harness.container.relay.drain()
+    await harness.container.search.worker.run_until_idle()
+    await harness.container.dashboard.worker.run_until_idle()
+
+    moved = await reassign(harness, cast.hr, task_id, cast.colleague.user_id, subject=cast.employee.user_id)
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["ownerId"] == cast.colleague.user_id
+
+    assert (await harness.http.get(f"{API}/tasks/{task_id}", token=cast.employee.token)).status_code == 404
+    assert await titles(harness, cast.colleague) == ["Hand over the vendor review"]
+
+    (entry,) = await harness.query(
+        "SELECT actor_user_id, subject_user_id, metadata FROM audit_entries WHERE action = 'TASK_REASSIGNED'"
+    )
+    assert entry == {
+        "actor_user_id": cast.hr.user_id,
+        "subject_user_id": cast.colleague.user_id,
+        "metadata": {
+            "taskId": task_id,
+            "fromUserId": cast.employee.user_id,
+            "toUserId": cast.colleague.user_id,
+        },
+    }
+
+    await harness.container.relay.drain()
+    await harness.container.search.worker.run_until_idle()
+    await harness.container.dashboard.worker.run_until_idle()
+    (indexed,) = await harness.query(
+        "SELECT owner_id FROM search_index_entries WHERE entity_id = CAST(:id AS uuid)", id=task_id
+    )
+    assert indexed["owner_id"] == cast.colleague.user_id
+    snapshots = {
+        row["owner_id"]: [task["title"] for task in row["data"]["openTasks"]]
+        for row in await harness.query("SELECT owner_id, data FROM dashboard_snapshots")
+    }
+    assert snapshots == {cast.employee.user_id: [], cast.colleague.user_id: ["Hand over the vendor review"]}
+
+
+async def test_only_hr_reassigns_and_only_through_elevated_access(harness: Harness, cast: Org) -> None:
+    task_id = (await create(harness, cast.employee, {"title": "Mine"})).json()["id"]
+    # The owner cannot push work into a colleague's workspace; an Admin has no
+    # workspace access at all.
+    for who in (cast.employee, cast.admin):
+        refused = await reassign(harness, who, task_id, cast.colleague.user_id)
+        assert refused.status_code == 403
+        assert refused.json()["code"] == "access.forbidden"
+
+    hr_task = (await create(harness, cast.hr, {"title": "HR's own"})).json()["id"]
+    own = await reassign(harness, cast.hr, hr_task, cast.employee.user_id)
+    assert own.status_code == 403
+    assert own.json()["code"] == "tasks.reassign_requires_elevated_access"
+
+    assert (await titles(harness, cast.employee)) == ["Mine"]
+    assert await harness.query("SELECT 1 FROM audit_entries WHERE action = 'TASK_REASSIGNED'") == []
+
+
+async def test_refuses_an_assignee_who_is_not_an_active_employee(harness: Harness, cast: Org) -> None:
+    task_id = (await create(harness, cast.employee, {"title": "Stays put"})).json()["id"]
+    for assignee in (cast.hr.user_id, cast.admin.user_id, "00000000-0000-4000-8000-000000000000"):
+        refused = await reassign(harness, cast.hr, task_id, assignee, subject=cast.employee.user_id)
+        assert refused.status_code == 400, assignee
+        assert refused.json()["code"] == "tasks.invalid_assignee"
+
+    await harness.query(
+        "UPDATE identities SET status = 'DEACTIVATED' WHERE id = :id", id=cast.colleague.user_id
+    )
+    inactive = await reassign(
+        harness, cast.hr, task_id, cast.colleague.user_id, subject=cast.employee.user_id
+    )
+    assert inactive.status_code == 400
+
+    same = await reassign(harness, cast.hr, task_id, cast.employee.user_id, subject=cast.employee.user_id)
+    assert same.status_code == 409
+    assert same.json()["code"] == "tasks.already_owned"
+    assert await titles(harness, cast.employee) == ["Stays put"]
+
+
+async def test_cannot_reassign_a_task_from_outside_the_named_workspace(harness: Harness, cast: Org) -> None:
+    task_id = (await create(harness, cast.colleague, {"title": "Someone else's"})).json()["id"]
+    # Named workspace is the employee's; the task is the colleague's.
+    response = await reassign(harness, cast.hr, task_id, cast.employee.user_id, subject=cast.employee.user_id)
+    assert response.status_code == 404
+    assert await titles(harness, cast.colleague) == ["Someone else's"]
+
+
 # ── filtering, sorting, pagination ──────────────────────────────────────────
 
 

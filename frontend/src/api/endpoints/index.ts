@@ -33,6 +33,9 @@ export const tasks = {
   update: (id: string, data: UpdateTaskDto) => apiClient.patch<TaskResponse>(`/api/v1/tasks/${id}`, data).then(res => res.data),
   remove: (id: string) => apiClient.delete<void>(`/api/v1/tasks/${id}`).then(res => res.data),
   setStatus: (id: string, data: ChangeTaskStatusDto) => apiClient.post<TaskResponse>(`/api/v1/tasks/${id}/status`, data).then(res => res.data),
+  /** HR, while viewing an employee's workspace: the client adds the subject. */
+  reassign: (id: string, assigneeId: string) =>
+    apiClient.post<TaskResponse>(`/api/v1/tasks/${id}/reassign`, { assigneeId }).then(res => res.data),
 };
 
 // DOCUMENTS
