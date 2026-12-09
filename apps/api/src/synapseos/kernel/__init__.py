@@ -35,6 +35,7 @@ from synapseos.kernel.ids import (
     is_uuid,
     new_id,
 )
+from synapseos.kernel.malware import MalwareScanner, NoMalwareScanner, ScannerUnavailable, ScanVerdict
 from synapseos.kernel.workspace_scope import (
     AuditableAction,
     AuditRecord,
@@ -73,12 +74,16 @@ __all__ = [
     "ForbiddenError",
     "GrantReason",
     "InternalError",
+    "MalwareScanner",
     "MeetingId",
+    "NoMalwareScanner",
     "NotFoundError",
     "PreconditionFailedError",
     "PresignedUrl",
     "RateLimitedError",
     "Role",
+    "ScanVerdict",
+    "ScannerUnavailable",
     "ServiceUnavailableError",
     "StoredObject",
     "SubjectDirectory",

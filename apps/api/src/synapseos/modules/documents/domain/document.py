@@ -26,6 +26,9 @@ Stage = Literal["EXTRACT", "SUMMARISE"]
 
 MAX_FILENAME: Final = 400
 MAX_FAILURE_REASON: Final = 2_000
+# The failure reason doubles as the record of a malware rejection: no column
+# needed, and the user sees why.
+MALWARE_REJECTION: Final = "The file was rejected by the malware scanner"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -216,9 +219,24 @@ class Document(AggregateRoot):
         self._failure_reason = reason[:MAX_FAILURE_REASON]
         self._record(DocumentFailed(document_id=self.id, owner_id=self.owner_id, occurred_at=now))
 
+    @property
+    def rejected_as_malware(self) -> bool:
+        return self._status == "FAILED_EXTRACTION" and (self._failure_reason or "").startswith(
+            MALWARE_REJECTION
+        )
+
+    def reject_as_malware(self, signature: str | None, now: datetime) -> None:
+        """Final: the stored bytes are deleted alongside, so there is nothing
+        to retry and nothing to download."""
+        self.fail_stage("EXTRACT", f"{MALWARE_REJECTION} ({signature or 'unnamed'})", now)
+
     def retry(self, now: datetime) -> Stage:
         """Re-run the failed stage, from the last durable point."""
         stage: Stage
+        if self.rejected_as_malware:
+            raise ConflictError(
+                "A file rejected by the malware scanner cannot be retried", "documents.malware"
+            )
         if self._status == "FAILED_EXTRACTION":
             self._status, stage = "EXTRACTING", "EXTRACT"
         elif self._status == "FAILED_SUMMARY":

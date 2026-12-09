@@ -26,6 +26,7 @@ _OPTIONAL_STRINGS = (
     "BOOTSTRAP_ADMIN_PASSWORD",
     "GROQ_API_KEY",
     "JINA_API_KEY",
+    "MALWARE_SCAN_URL",
 )
 _BOOLEANS = (
     "STORAGE_FORCE_PATH_STYLE",
@@ -81,6 +82,8 @@ class Settings(BaseSettings):
     GROQ_MODEL: str = Field(default="openai/gpt-oss-120b", min_length=1)
     GROQ_TRANSCRIPTION_MODEL: str = Field(default="whisper-large-v3-turbo", min_length=1)
     FFMPEG_PATH: str = Field(default="ffmpeg", min_length=1)
+    # clamd, as tcp://host:3310. Unset: uploaded documents are not scanned.
+    MALWARE_SCAN_URL: str | None = Field(default=None, pattern=r"^tcp://[^/:]+(:\d+)?/?$")
 
     ASSISTANT_MODEL: str = Field(default="openai/gpt-oss-120b", min_length=1)
     ASSISTANT_ENABLED: bool = True

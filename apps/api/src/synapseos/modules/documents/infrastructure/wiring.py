@@ -7,8 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from synapseos.infra.config import Settings
 from synapseos.infra.jobs import JobQueues, Worker
+from synapseos.infra.malware import ClamdScanner
 from synapseos.infra.outbox_relay import DOCUMENT_INGESTION
-from synapseos.kernel import Clock, FileStorage
+from synapseos.kernel import Clock, FileStorage, MalwareScanner, NoMalwareScanner
 from synapseos.modules.documents.application.ports import (
     ContentExtractor,
     DocumentRepository,
@@ -39,10 +40,15 @@ def build_documents(
     clock: Clock,
     summariser: DocumentSummariser | None = None,
     extractors: Sequence[ContentExtractor] | None = None,
+    scanner: MalwareScanner | None = None,
 ) -> DocumentServices:
     repository = SqlDocumentRepository(db)
     summariser = summariser or GroqDocumentSummariser(settings.GROQ_API_KEY, settings.GROQ_MODEL)
-    process = ProcessDocumentStage(repository, storage, extractors or default_extractors(), summariser, clock)
+    if scanner is None:
+        scanner = ClamdScanner(settings.MALWARE_SCAN_URL) if settings.MALWARE_SCAN_URL else NoMalwareScanner()
+    process = ProcessDocumentStage(
+        repository, storage, extractors or default_extractors(), summariser, clock, scanner
+    )
     return DocumentServices(
         use_cases=DocumentUseCases(repository, storage, clock),
         process_stage=process,

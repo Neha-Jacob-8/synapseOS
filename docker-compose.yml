@@ -18,10 +18,8 @@ services:
       # the compose network is affected — only the host-side DATABASE_URL.
       - '5433:5432'
     volumes:
-      # Extensions (vector, pg_trgm, pgcrypto) are NOT bootstrapped here.
-      # Prisma owns them declaratively via `extensions = [...]` in schema.prisma,
-      # so they are created by a migration. Creating them here as well gave two
-      # sources of truth and made Prisma report schema drift on a fresh volume.
+      # Extensions (vector, pg_trgm, pgcrypto) are NOT bootstrapped here: the
+      # baseline migration creates them, so there is one source of truth.
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U synapseos -d synapseos']
@@ -31,8 +29,8 @@ services:
       start_period: 10s
 
   redis:
-    # Backs BullMQ (transcription/ingestion/indexing) and, from Phase 1, the
-    # session denylist and rate limiter.
+    # Backs the job queues (transcription, ingestion, indexing, dashboard), the
+    # session denylist and the rate limiter.
     image: redis:7-alpine
     container_name: synapseos-redis
     restart: unless-stopped
@@ -104,7 +102,24 @@ services:
         done
         echo 'buckets ready'
 
+  clamav:
+    # Optional malware scanning of uploaded documents (MALWARE_SCAN_URL).
+    # Opt in: docker compose --profile scan up -d clamav. The first start
+    # downloads signatures, so it takes a few minutes to answer.
+    # The Debian build: the Alpine one is amd64-only.
+    image: clamav/clamav-debian:1.4
+    container_name: synapseos-clamav
+    profiles: ['scan']
+    restart: unless-stopped
+    ports:
+      - '3310:3310'
+    volumes:
+      # Documents may be 50 MB; clamd's default stream limit is 25 MB.
+      - ./apps/api/deploy/clamd.conf:/etc/clamav/clamd.conf:ro
+      - clamav-data:/var/lib/clamav
+
 volumes:
+  clamav-data:
   postgres-data:
   redis-data:
   storage-data:

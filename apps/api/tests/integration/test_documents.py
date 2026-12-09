@@ -8,7 +8,10 @@ import httpx
 import pytest
 
 from synapseos.infra.outbox_relay import DOCUMENT_INGESTION
-from synapseos.kernel import DocumentId, UserId
+from synapseos.kernel import DocumentId, MalwareScanner, ScannerUnavailable, ScanVerdict, UserId
+from synapseos.modules.documents.application.ports import ExtractionFailed
+from synapseos.modules.documents.application.use_cases import ProcessDocumentStage
+from synapseos.modules.documents.infrastructure.extractors import default_extractors
 from tests.harness import API, Account, Harness, Org, org
 
 
@@ -271,6 +274,97 @@ async def test_a_retry_queues_a_fresh_job_that_the_stage_actually_runs(harness: 
 
     # And the stage runs again rather than skipping.
     assert await extract() == "failed"
+
+
+class FakeScanner(MalwareScanner):
+    def __init__(self, verdict: ScanVerdict | None) -> None:
+        self.verdict = verdict
+        self.scanned: list[bytes] = []
+
+    @property
+    def is_enabled(self) -> bool:
+        return True
+
+    async def scan(self, data: bytes) -> ScanVerdict:
+        self.scanned.append(data)
+        if self.verdict is None:
+            raise ScannerUnavailable("down")
+        return self.verdict
+
+
+def scanning_stage(harness: Harness, scanner: MalwareScanner) -> ProcessDocumentStage:
+    c = harness.container
+    return ProcessDocumentStage(
+        c.documents.repository, c.storage, default_extractors(), c.documents.summariser, c.clock, scanner
+    )
+
+
+async def test_a_file_the_scanner_flags_is_rejected_deleted_and_cannot_be_retried(
+    harness: Harness, people: Org
+) -> None:
+    content = b"looks like a handover note"
+    document_id = await upload(harness, people.employee, "notes.txt", content)
+    assert (await confirm(harness, people.employee, document_id)).status_code == 200
+    scanner = FakeScanner(ScanVerdict(clean=False, signature="Eicar-Test-Signature"))
+
+    outcome = await scanning_stage(harness, scanner)(
+        document_id=DocumentId(document_id),
+        owner_id=UserId(people.employee.user_id),
+        stage="EXTRACT",
+        final_attempt=False,
+    )
+    assert outcome == "failed"
+    assert scanner.scanned == [content]
+
+    token = people.employee.token
+    body = (await harness.http.get(f"{API}/documents/{document_id}", token=token)).json()
+    assert body["status"] == "FAILED_EXTRACTION"
+    assert body["failureReason"] == "The file was rejected by the malware scanner (Eicar-Test-Signature)"
+    (row,) = await harness.query(
+        "SELECT extracted_text, storage_key FROM documents WHERE id = :id", id=document_id
+    )
+    assert row["extracted_text"] is None  # no parser ever saw the bytes
+    assert not (await harness.container.storage.head(row["storage_key"])).exists
+
+    retry = await harness.http.post(f"{API}/documents/{document_id}/retry", token=token)
+    assert (retry.status_code, retry.json()["code"]) == (409, "documents.malware")
+    download = await harness.http.get(f"{API}/documents/{document_id}/download-url", token=token)
+    assert (download.status_code, download.json()["code"]) == (409, "documents.malware")
+
+
+async def test_no_verdict_means_no_extraction_until_the_scanner_answers(
+    harness: Harness, people: Org
+) -> None:
+    content = b"Quarterly plan: ship billing."
+    document_id = await upload(harness, people.employee, "plan.txt", content)
+    await confirm(harness, people.employee, document_id)
+    scanner = FakeScanner(None)
+    stage = scanning_stage(harness, scanner)
+    args = {
+        "document_id": DocumentId(document_id),
+        "owner_id": UserId(people.employee.user_id),
+        "stage": "EXTRACT",
+    }
+
+    # Retryable while attempts remain: the job goes back to the queue.
+    with pytest.raises(ExtractionFailed):
+        await stage(**args, final_attempt=False)  # type: ignore[arg-type]
+    assert await stage(**args, final_attempt=True) == "failed"  # type: ignore[arg-type]
+    (row,) = await harness.query(
+        "SELECT status, failure_reason, extracted_text FROM documents WHERE id = :id", id=document_id
+    )
+    assert row == {
+        "status": "FAILED_EXTRACTION",
+        "failure_reason": "The malware scanner is unavailable",
+        "extracted_text": None,
+    }
+
+    # A clean verdict later lets it through.
+    scanner.verdict = ScanVerdict(clean=True)
+    assert (
+        await harness.http.post(f"{API}/documents/{document_id}/retry", token=people.employee.token)
+    ).status_code == 200
+    assert await stage(**args, final_attempt=False) == "done"  # type: ignore[arg-type]
 
 
 async def test_refuses_to_retry_a_document_that_has_not_failed(harness: Harness, people: Org) -> None:

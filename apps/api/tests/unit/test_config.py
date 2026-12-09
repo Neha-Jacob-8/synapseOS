@@ -61,6 +61,14 @@ def test_a_short_jwt_secret_and_a_half_set_bootstrap_admin_are_refused() -> None
         make_settings(BOOTSTRAP_ADMIN_EMAIL="admin@example.com")
 
 
+def test_the_malware_scanner_is_optional_and_named_as_a_clamd_address() -> None:
+    assert make_settings().MALWARE_SCAN_URL is None
+    assert make_settings(MALWARE_SCAN_URL="").MALWARE_SCAN_URL is None
+    assert make_settings(MALWARE_SCAN_URL="tcp://clamav:3310").MALWARE_SCAN_URL == "tcp://clamav:3310"
+    with pytest.raises(ConfigurationError, match="MALWARE_SCAN_URL"):
+        make_settings(MALWARE_SCAN_URL="http://clamav:3310")
+
+
 def test_the_bootstrap_admin_email_is_checked_for_format_only() -> None:
     """`.env.example` ships `admin@synapseos.local`. A reserved domain must not
     stop the API from starting — the TypeScript schema accepted it."""

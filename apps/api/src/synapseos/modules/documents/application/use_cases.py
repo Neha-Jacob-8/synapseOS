@@ -14,8 +14,11 @@ from synapseos.kernel import (
     ConflictError,
     DocumentId,
     FileStorage,
+    MalwareScanner,
+    NoMalwareScanner,
     NotFoundError,
     PresignedUrl,
+    ScannerUnavailable,
     UserId,
     ValidationError,
     WorkspaceScope,
@@ -102,6 +105,10 @@ class DocumentUseCases:
         # The scoped read comes BEFORE the URL exists: once issued, it is a
         # bearer credential for the object.
         document = await self.get(scope, id)
+        if document.rejected_as_malware:
+            raise ConflictError(
+                "The file was rejected by the malware scanner and deleted", "documents.malware"
+            )
         return await self._storage.presign_download(key=document.storage_key, filename=document.filename)
 
     async def delete(self, scope: WorkspaceScope, id: DocumentId) -> None:
@@ -133,12 +140,14 @@ class ProcessDocumentStage:
         extractors: Sequence[ContentExtractor],
         summariser: DocumentSummariser,
         clock: Clock,
+        scanner: MalwareScanner | None = None,
     ) -> None:
         self._documents = documents
         self._storage = storage
         self._extractors = list(extractors)
         self._summariser = summariser
         self._clock = clock
+        self._scanner = scanner or NoMalwareScanner()
 
     async def __call__(
         self, *, document_id: DocumentId, owner_id: UserId, stage: Stage, final_attempt: bool
@@ -159,6 +168,8 @@ class ProcessDocumentStage:
     async def _extract(self, document: Document, final_attempt: bool) -> StageOutcome:
         try:
             data = await self._storage.download(document.storage_key)
+            if not await self._passes_scan(document, data):
+                return "failed"
             extractor = next((e for e in self._extractors if e.supports(document.mime_type)), None)
             if extractor is None:
                 raise ExtractionFailed(f"No extractor for {document.mime_type}", retryable=False)
@@ -180,6 +191,27 @@ class ProcessDocumentStage:
             return "failed"
         await self._documents.save_from_worker(document)
         return "done"
+
+    async def _passes_scan(self, document: Document, data: bytes) -> bool:
+        """Before any parser touches the bytes. An infected file fails for good
+        and its object is deleted, so it can be neither processed nor
+        downloaded. No verdict (scanner down) raises a retryable failure:
+        unscanned bytes never go on to extraction."""
+        if not self._scanner.is_enabled:
+            return True
+        try:
+            verdict = await self._scanner.scan(data)
+        except ScannerUnavailable as error:
+            raise ExtractionFailed("The malware scanner is unavailable", retryable=True) from error
+        if verdict.clean:
+            return True
+        logger.warning(
+            "document_rejected_by_malware_scan", document_id=document.id, signature=verdict.signature
+        )
+        await self._storage.delete(document.storage_key)
+        document.reject_as_malware(verdict.signature, self._clock.now())
+        await self._documents.save_from_worker(document)
+        return False
 
     async def _summarise(self, document: Document, final_attempt: bool) -> StageOutcome:
         if not self._summariser.is_available:
